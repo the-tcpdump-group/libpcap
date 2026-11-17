@@ -263,6 +263,7 @@ testprogs/nonblocktest.c
 testprogs/opendeadtest.c
 testprogs/opentest.c
 testprogs/reactivatetest.c
+testprogs/readtest.c
 testprogs/selpolltest.c
 testprogs/test-util.c
 testprogs/test-util.h
@@ -320,5 +321,12 @@ tests/pcap-invalid-version-2.pcap
 tests/pcapng-invalid-vers-1.pcapng
 tests/pcapng-invalid-vers-2.pcapng
 tests/shb-option-too-long.pcapng
+tests/two-dlt-raw-idbs.pcapng
+tests/usb-linux-be-bereader.out
+tests/usb-linux-be-lereader.out
+tests/usb-linux-be.pcap
+tests/usb-linux-le-bereader.out
+tests/usb-linux-le-lereader.out
+tests/usb-linux-le.pcap
 thread-local.h
 varattrs.h
