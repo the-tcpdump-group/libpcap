@@ -120,6 +120,7 @@ my %testprog = (
 	translatetest => 'TRANSLATETEST_BIN',
 	enumeratetest => 'ENUMERATETEST_BIN',
 	fcodetest => 'FCODETEST_BIN',
+	readtest => 'READTEST_BIN',
 );
 my %testprog_bin;
 
@@ -31145,8 +31146,6 @@ sub errstr_too_many_regs () {
 }
 
 # * name, DLT, expr, netmask and skip: same as in filter_accept_blocks above
-# * savefile: same as in filter_apply_blocks above, but the directory is one
-#   level up.
 # * errstr (mandatory, string): a substring that must appear in standard error
 #   from filtertest (this verifies that the reason for rejecting the expression
 #   is what the test expects, rather than some unrelated cause).
@@ -31155,9 +31154,7 @@ sub errstr_too_many_regs () {
 #
 # Reject tests that have the filter expression as the only cause of the
 # expected failure must define "DLT" and "expr", may define "netmask" and must
-# not define "savefile".  Reject tests that have the savefile as the only cause
-# of the expected failure must define "savefile" and must not define "DLT" or
-# "expr" or "netmask".
+# not define "savefile".
 my @filter_reject_tests = (
 	{
 		name => 'ether_host',
@@ -32174,39 +32171,6 @@ my @filter_reject_tests = (
 		expr => 'rarp host 1.2.3.4',
 		errstr => errstr_rejects_all,
 	},
-
-	# Savefile-based reject tests follow.
-	{
-		name => 'pcap_linktype_reserved_field_not_zero',
-		savefile => 'linktype-reserved-field-not-zero.pcap',
-		errstr => 'Failed opening: savefile linktype reserved field not zero (0x00300000)',
-	},
-	{
-		name => 'pcap_invalid_version_1',
-		savefile => 'pcap-invalid-version-1.pcap',
-		errstr => 'Failed opening: unsupported pcap savefile version 1.4',
-	},
-	{
-		name => 'pcap_invalid_version_2',
-		savefile => 'pcap-invalid-version-2.pcap',
-		errstr => 'Failed opening: unsupported pcap savefile version 2.5',
-	},
-	{
-		name => 'pcapng_invalid_version_1',
-		savefile => 'pcapng-invalid-vers-1.pcapng',
-		errstr => 'Failed opening: unsupported pcapng savefile version 0.1',
-	},
-	{
-		name => 'pcapng_invalid_version_2',
-		savefile => 'pcapng-invalid-vers-2.pcapng',
-		errstr => 'Failed opening: unsupported pcapng savefile version 1.1',
-	},
-	{
-		name => 'shb_option_too_long',
-		savefile => 'shb-option-too-long.pcapng',
-		errstr => 'Failed opening: block total length in header 32 and trailer 808464432 don\'t match',
-	},
-
 	{
 		name => 'bool_reduction_returns_false',
 		DLT => 'IPV4',
@@ -37625,6 +37589,162 @@ my @fcode_tests = (
 	},
 );
 
+# read_tests is a source of both accept and reject.  Each list element
+# defines either an accept or a reject test.  The list elements use the
+# following keys:
+#
+# * name (mandatory, string): same as elsewhere
+# * skip (optional, string): same as elsewhere
+# * savefile (mandatory, string): the file in tests/read/ to use with
+#   "readtest", this should not have too many packets
+# * metadata (optional, string): undef or none if the test shouldn't show
+#   file or packet metadata, all if it should show all the metadata.
+# * payload (optional, string): undef or none if the test shouldn't
+#   show the payload, crc32c if the test should show the payload's
+#   CRC-32C, full if the test should show the payload bytes
+# * expect (mandatory for accept tests, string): one of the following:
+#   * undef (in which case the program validation result is expected to be
+#     negative)
+#   * an empty string (in which case the program validation result is expected
+#     to be positive, but there is no verification of the program dump)
+#   * a non-empty string in the text format of the output of "readtest"
+#     (in which case the program validation result is expected to be positive
+#     and the program dump is expected to be the same as the specified string,
+#     less any indentation and ";" comments)
+#   If not defined (not to be confused with defined to Perl undef), 'dump'
+#   defaults to an empty string if 'program' uses cbpf-savefile encoding and to
+#   the value of 'program' otherwise. XXX FIX THIS
+# * errcode (mandatory for reject tests): expected error code
+# * errstr (mandatory for reject tests, string): a substring that must appear
+#   in standard error from readtest (this verifies that the reason for
+#   rejecting the expression is what the test expects, rather than some
+#   unrelated cause).
+
+#
+# CRC-32C checksums of packets in the Linux USB captures when read on a
+# little-endian machine.
+#
+my $usb_linux_lereader = '
+ 0x10e9d201
+ 0xeaadf10b
+ 0x949c5e70
+ 0xc9436f74
+ 0x78daf307
+ 0x5a9e31b7
+ 0xd3b3d74b
+ 0x0f1f39fd
+ 0x30ce4cf3
+ 0xd00beca9
+ 0x0efa6d41
+ 0xf83fef0f
+';
+
+#
+# CRC-32C checksums of packets in the Linux USB captures when read on a
+# big-endian machine.
+#
+my $usb_linux_bereader = '
+ 0x8b081e03
+ 0xcec7427d
+ 0x95bb3182
+ 0x6cab3115
+ 0x54678ee2
+ 0x855d7a94
+ 0x8aefdabf
+ 0x0e1ac387
+ 0xbe87b5bf
+ 0x20671402
+ 0xe012d524
+ 0x482bcf63
+';
+
+my @read_tests = (
+	# These test to make sure we produce the right output
+	# for both little-endian and big-endian Linux USB captures
+	# when reading them on both little-endian and big-endian
+	# hosts, as some fields in the packet data are in host byte
+	# order and must be byte-swapped when read from a capture
+	# on a host with the opposite byte order.
+	#
+	# We print only the CRC-32C of the packet payload, not
+	# any file or packet metadata, as those don't need to be
+	# checked.
+	{
+		name => 'usb-linux-le-lereader',
+		skip => skip_big_endian(),
+		savefile => 'usb-linux-le.pcap',
+		payload => 'crc32c',
+		expect => $usb_linux_lereader,
+	},
+	{
+		name => 'usb-linux-be-lereader',
+		skip => skip_big_endian(),
+		savefile => 'usb-linux-be.pcap',
+		payload => 'crc32c',
+		expect => $usb_linux_lereader,
+	},
+	{
+		name => 'usb-linux-le-bereader',
+		skip => skip_little_endian(),
+		savefile => 'usb-linux-le.pcap',
+		payload => 'crc32c',
+		expect => $usb_linux_bereader,
+	},
+	{
+		name => 'usb-linux-be-bereader',
+		skip => skip_little_endian(),
+		savefile => 'usb-linux-be.pcap',
+		payload => 'crc32c',
+		expect => $usb_linux_bereader,
+	},
+
+	# These test to make sure this file reports an error when read.
+	{
+		name => 'pcap_linktype_reserved_field_not_zero',
+		savefile => 'linktype-reserved-field-not-zero.pcap',
+		errcode => EX_NOINPUT,
+		errstr => 'Failed opening: savefile linktype reserved field not zero (0x00300000)',
+	},
+	{
+		name => 'pcap_invalid_version_1',
+		savefile => 'pcap-invalid-version-1.pcap',
+		errcode => EX_NOINPUT,
+		errstr => 'Failed opening: unsupported pcap savefile version 1.4',
+	},
+	{
+		name => 'pcap_invalid_version_2',
+		savefile => 'pcap-invalid-version-2.pcap',
+		errcode => EX_NOINPUT,
+		errstr => 'Failed opening: unsupported pcap savefile version 2.5',
+	},
+	{
+		name => 'pcapng_invalid_version_1',
+		savefile => 'pcapng-invalid-vers-1.pcapng',
+		errcode => EX_NOINPUT,
+		errstr => 'Failed opening: unsupported pcapng savefile version 0.1',
+	},
+	{
+		name => 'pcapng_invalid_version_2',
+		savefile => 'pcapng-invalid-vers-2.pcapng',
+		errcode => EX_NOINPUT,
+		errstr => 'Failed opening: unsupported pcapng savefile version 1.1',
+	},
+	{
+		name => 'shb_option_too_long',
+		savefile => 'shb-option-too-long.pcapng',
+		errcode => EX_NOINPUT,
+		errstr => 'Failed opening: block total length in header 32 and trailer 808464432 don\'t match',
+	},
+
+	# This will fail, but, with a fix for #1766, it will succeed.
+	{
+		name => 'two_dlt_raw_idbs',
+		savefile => 'two-dlt-raw-idbs.pcapng',
+		errcode => EX_DATAERR,
+		errstr => 'an interface has a type 101 different from the type of the first interface',
+	},
+);
+
 sub accept_test_label (@) {
 	return join '_', ('accept', @_);
 }
@@ -37868,6 +37988,18 @@ sub common_translatetest_args ($) {
 	return @args;
 }
 
+sub common_readtest_args ($) {
+	my $test = shift;
+	return (
+		$testprog_bin{readtest},
+		'-m',
+		defined $test->{metadata} ? $test->{metadata} : 'none',
+		'-p',
+		defined $test->{payload} ? $test->{payload} : 'none',
+		SAVEFILE_DIR . $test->{savefile},
+	);
+}
+
 sub run_filter_accept_test ($) {
 	my $test = shift;
 	my @args = common_filtertest_args $test;
@@ -37976,6 +38108,22 @@ sub run_translate_reject_test ($) {
 		EX_DATAERR,
 		$test->{expected},
 		common_translatetest_args $test;
+}
+
+sub run_read_accept_test ($) {
+	my $test = shift;
+	return run_generic_accept_test
+		$test->{expected},
+		common_readtest_args $test;
+}
+
+sub run_read_reject_test ($) {
+	my $test = shift;
+	return run_generic_reject_test
+		$test_timeout,
+		$test->{errcode},
+		$test->{errstr},
+		common_readtest_args $test;
 }
 
 sub detect_testprog ($$) {
@@ -38110,16 +38258,9 @@ foreach my $block (@filter_apply_blocks) {
 foreach my $test (@filter_reject_tests) {
 	my $descr = 'filter reject test';
 	validate_generic_reject_test $descr, $test;
-	if (defined $test->{savefile}) {
-		foreach ('DLT', 'expr', 'netmask') {
-			next unless exists $test->{$_};
-			die "Internal error: $descr '$test->{name}' specifies both 'savefile' and '$_'";
-		}
-	} else {
-		foreach ('DLT', 'expr') {
-			next if defined $test->{$_} && $test->{$_} ne '';
-			die "Internal error: $descr '$test->{name}' defines neither 'savefile' nor '$_'";
-		}
+	foreach ('DLT', 'expr') {
+		next if defined $test->{$_} && $test->{$_} ne '';
+		die "Internal error: $descr '$test->{name}' defines neither 'savefile' nor '$_'";
 	}
 	my $label = reject_test_label $test->{name};
 	next if defined $only_one && $only_one ne $label;
@@ -38130,33 +38271,24 @@ foreach my $test (@filter_reject_tests) {
 			func => \&run_skip_test,
 			skip => $print_skipped ? $test->{skip} : '',
 		};
-	} elsif (defined $test->{savefile}) {
-		# The test requires a savefile only.
-		push @ready_to_run, {
-			label => $label,
-			func => \&run_filter_reject_test,
-			savefile => $test->{savefile},
-			expected => $test->{errstr},
-		};
-	} else {
-		# The test requires an expression only.
-
-		# As far as expression-based reject tests go, in most of these the filter
-		# expression fails before reaching the optimizer, in which case it matters
-		# not whether optimization is enabled.  However, sometimes the expression
-		# is meant to fail in the optimizer, in which case the latter must be
-		# enabled.  So enable optimization for all expression-based reject tests.
-		push @ready_to_run, {
-			timeout => defined $test->{timeout} ? $test->{timeout} : undef,
-			label => $label,
-			func => \&run_filter_reject_test,
-			DLT => $test->{DLT},
-			netmask => defined $test->{netmask} ? $test->{netmask} : undef,
-			optimize => 1,
-			expr => $test->{expr},
-			expected => $test->{errstr},
-		};
+		next;
 	}
+
+	# As far as expression-based reject tests go, in most of these the filter
+	# expression fails before reaching the optimizer, in which case it matters
+	# not whether optimization is enabled.  However, sometimes the expression
+	# is meant to fail in the optimizer, in which case the latter must be
+	# enabled.  So enable optimization for all expression-based reject tests.
+	push @ready_to_run, {
+		timeout => defined $test->{timeout} ? $test->{timeout} : undef,
+		label => $label,
+		func => \&run_filter_reject_test,
+		DLT => $test->{DLT},
+		netmask => defined $test->{netmask} ? $test->{netmask} : undef,
+		optimize => 1,
+		expr => $test->{expr},
+		expected => $test->{errstr},
+	};
 }
 
 my $skip_no_translatetest = skip_no_translatetest;
@@ -38296,6 +38428,51 @@ foreach my $test (@fcode_tests) {
 		savefile => 'filter/' . $test->{savefile},
 		expected => join ("\n", @{$test->{results}}) . "\n",
 	};
+}
+
+foreach my $test (@read_tests) {
+	my $descr = 'read validate test';
+	assert_named $descr, $test;
+	assert_nonempty_strings $descr, $test, 'savefile';
+	my $label = defined ($test->{expect}) ?
+		accept_test_label 'read', $test->{name} :
+		reject_test_label 'read', $test->{name};
+	next if defined $only_one && $only_one ne $label;
+	if (defined $test->{skip} && $test->{skip} ne '') {
+		push @ready_to_run, {
+			label => $label,
+			func => \&run_skip_test,
+			skip => $print_skipped ? $test->{skip} : '',
+		};
+		next;
+	}
+	if (defined $test->{expect}) {
+		my $expect = $test->{expect};
+		if (!exists $test->{metadata} && !exists $test->{payload}) {
+			die "Internal error: $descr '$test->{name}' defines 'expect', thus must define either 'metadata' or 'payload'";
+		}
+		push @ready_to_run, {
+			label => $label,
+			func => \&run_read_accept_test,
+			savefile => 'read/' . $test->{savefile},
+			metadata => $test->{metadata},
+			payload => $test->{payload},
+			expected => normalise_expected_output $expect,
+		};
+	} else {
+		if (exists $test->{metadata} || exists $test->{payload}) {
+			die "Internal error: $descr '$test->{name}' does not define 'expect', thus must define neither 'metadata' nor 'payload'";
+		}
+		push @ready_to_run, {
+			label => $label,
+			func => \&run_read_reject_test,
+			savefile => 'read/' . $test->{savefile},
+			metadata => $test->{metadata},
+			payload => $test->{payload},
+			errcode => $test->{errcode},
+			errstr => $test->{errstr},
+		};
+	}
 }
 
 if (! scalar @ready_to_run) {
