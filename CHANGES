@@ -2,6 +2,10 @@ DayOfTheWeek, Month DD, YYYY / The Tcpdump Group
   Summary for 1.11.2 libpcap release (so far!)
     Building and testing:
       Improve assorted aspects of "make releasetar".
+      testprogs: Add a program to test the libpcap savefile reading code.
+      tests: use the read test program for tests to make sure files get
+        errors when read.
+      tests: add tests for the Linux USB capture byte-swapping.
 
 Tuesday, November 24, 2026 / The Tcpdump Group
   Summary for 1.11.1 libpcap release
