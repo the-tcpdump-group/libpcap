@@ -43,6 +43,7 @@
   #include <process.h>		// for threads
 #else
   #include <unistd.h>
+  #include <grp.h>
   #include <pthread.h>
   #include <signal.h>
   #include <sys/time.h>
@@ -1528,6 +1529,8 @@ daemon_AuthUserPwd(char *username, char *password, char *errbuf)
 	 */
 	user_password = user->pw_passwd;
 #endif
+	const uid_t user_uid = user->pw_uid;
+	const gid_t user_gid = user->pw_gid;
 
 	//
 	// The Single UNIX Specification says that if crypt() fails it
@@ -1558,7 +1561,21 @@ daemon_AuthUserPwd(char *username, char *password, char *errbuf)
 		return -1;
 	}
 
-	if (setuid(user->pw_uid))
+	/* Drop the launcher's primary and supplementary groups before changing UIDs.
+	 * Otherwise a root-launched daemon retains its group permissions after
+	 * authenticating a different user. Set the user's own supplementary groups
+	 * before setuid() removes the ability to change groups. */
+	if (setgid(user_gid) != 0 || initgroups(username, user_gid) != 0)
+	{
+		error = errno;
+		pcapint_fmt_errmsg_for_errno(errbuf, PCAP_ERRBUF_SIZE,
+		    error, "setting user groups");
+		rpcapd_log(LOGPRIO_ERROR, "setting user groups failed: %s",
+		    strerror(error));
+		return -1;
+	}
+
+	if (setuid(user_uid))
 	{
 		error = errno;
 		pcapint_fmt_errmsg_for_errno(errbuf, PCAP_ERRBUF_SIZE,
