@@ -100,6 +100,13 @@ possible reason to do that would be to force a supported packet capture
 type in the case where the configure or CMake scripts fails to detect
 it.
 
+Use `./configure --without-capture` or configure CMake with
+`-DENABLE_CAPTURE=OFF` to build libpcap for offline use. This build can read
+and write capture files and compile filters. It excludes platform, optional
+device and remote capture backends, overriding any live capture options.
+The existing `null` capture type selects the stub platform backend and
+continues to allow optional capture backends.
+
 You will need a C99 compiler to build libpcap. The configure script
 will abort if your compiler is not C99 compliant. If this happens, use
 the generally available GNU C compiler (GCC) or Clang.

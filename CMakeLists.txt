@@ -498,6 +498,7 @@ endif()
 # appropriate one.
 #
 set(PCAP_TYPE "" CACHE STRING "Packet capture type")
+option(ENABLE_CAPTURE "Enable live packet capture support" ON)
 
 #
 # Disable remote capture support by default.
@@ -560,6 +561,25 @@ endif()
 option(BDEBUG "Build optimizer debugging code" OFF)
 option(YYDEBUG "Build parser debugging code" OFF)
 
+if(NOT ENABLE_CAPTURE)
+    # Keep savefile support and filter compilation through the null backend.
+    # Override live capture options for this configure, leaving the cache
+    # intact so live capture can be enabled again later.
+    set(PCAP_TYPE "null")
+    foreach(module IN ITEMS BLUETOOTH NETMAP DBUS RDMA DAG SNF)
+        set(DISABLE_${module} ON)
+    endforeach()
+    set(ENABLE_DAG_TX OFF)
+    set(ENABLE_REMOTE OFF)
+    # These feature checks may have been cached by a live-capture build.
+    set(HAVE_PACKET32 FALSE)
+    set(HAVE_NPCAP_BPF_H FALSE)
+    set(PCAP_SUPPORT_BT_MONITOR FALSE)
+    set(PCAP_SUPPORT_NETFILTER FALSE)
+    set(PCAP_SUPPORT_NETMAP FALSE)
+    set(PCAP_SUPPORT_RDMASNIFF FALSE)
+endif()
+
 ###################################################################
 #   Versioning
 # (and other variables to keep config.h consistent with Autoconf)
@@ -614,7 +634,9 @@ if(WIN32)
     if(IS_DIRECTORY ${CMAKE_HOME_DIRECTORY}/../../Common)
         include_directories(${CMAKE_HOME_DIRECTORY}/../../Common)
     endif(IS_DIRECTORY ${CMAKE_HOME_DIRECTORY}/../../Common)
+endif()
 
+if(WIN32 AND ENABLE_CAPTURE)
     find_package(Packet)
     if(Packet_FOUND)
         set(HAVE_PACKET32 TRUE)
@@ -632,7 +654,9 @@ if(WIN32)
         check_include_file(npcap-bpf.h HAVE_NPCAP_BPF_H)
         cmake_pop_check_state()
     endif(Packet_FOUND)
+endif()
 
+if(WIN32)
     message(STATUS "checking for Npcap's version.h")
     check_symbol_exists(WINPCAP_PRODUCT_NAME "${CMAKE_SOURCE_DIR}/../../version.h" HAVE_VERSION_H)
     if(HAVE_VERSION_H)
@@ -2396,7 +2420,7 @@ endif()
 #
 # Various Linux-specific mechanisms.
 #
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND ENABLE_CAPTURE)
     # Check for usbmon USB sniffing support.
     if(NOT DISABLE_LINUX_USBMON)
         set(PCAP_SUPPORT_LINUX_USBMON TRUE)
@@ -2524,7 +2548,7 @@ main(void)
             endif(HAVE_STRUCT_SOCKADDR_HCI_HCI_CHANNEL)
         endif(HAVE_BLUETOOTH_BLUETOOTH_H)
     endif()
-else()
+elseif(ENABLE_CAPTURE)
     unset(PCAP_SUPPORT_BT_MONITOR CACHE)
 endif()
 

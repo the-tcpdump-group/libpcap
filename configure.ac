@@ -789,9 +789,20 @@ if test "$enable_protochain" = "disabled"; then
 fi
 AC_MSG_RESULT(${enable_protochain})
 
+AC_ARG_WITH([capture],
+    [AS_HELP_STRING([--without-capture],[build libpcap for offline use only])],
+    [case "$withval" in
+    yes|no) ;;
+    *) AC_MSG_ERROR([--with-capture accepts yes or no]) ;;
+    esac],
+    [with_capture=yes])
+
 AC_ARG_WITH(pcap,
 AS_HELP_STRING([--with-pcap=TYPE],[use packet capture TYPE]))
-if test ! -z "$with_pcap" ; then
+if test "$with_capture" = no; then
+	V_PCAP=null
+	xxx_only=yes
+elif test ! -z "$with_pcap" ; then
 	V_PCAP="$withval"
 else
 	#
@@ -1407,6 +1418,10 @@ AS_HELP_STRING([--with-dag-libraries=LDIR],[Endace DAG library directory, if not
 	dag_lib_dir=$withval
 ],[])
 
+if test "$with_capture" = no; then
+	want_dag=no
+fi
+
 if ! expr "$host_os" : linux >/dev/null; then
 	case "$want_dag" in
 	ifpresent)
@@ -1572,6 +1587,10 @@ AS_HELP_STRING([--with-snf-libraries=LDIR],[Myricom SNF library directory, if no
 	snf_lib_dir=$withval
 ],[])
 
+if test "$with_capture" = no; then
+	want_snf=no
+fi
+
 # Same as for DAG above.
 if ! expr "$host_os" : linux >/dev/null; then
 	case "$want_snf" in
@@ -1658,6 +1677,10 @@ AC_ARG_ENABLE([remote],
      [enable remote packet capture @<:@default=no@:>@])],
    [],
    [enableval=no])
+if test "$with_capture" = no; then
+	enable_remote=no
+	enableval=no
+fi
 case "$enableval" in
 yes)	AC_MSG_RESULT(yes)
 	#
@@ -2586,7 +2609,7 @@ linux*|freebsd*|nto-qnx*|midnightbsd*)
 	;;
 esac
 
-if test "x$enable_netmap" != "xno" ; then
+if test "$with_capture" != no && test "x$enable_netmap" != "xno"; then
 	#
 	# Check whether net/netmap_user.h is usable if NETMAP_WITH_LIBS is
 	# defined; it's not usable on DragonFly BSD 4.6 if NETMAP_WITH_LIBS
