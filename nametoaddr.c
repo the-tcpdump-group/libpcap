@@ -1219,18 +1219,20 @@ pcap_ether_hostton(const char *name)
 {
 	u_char *ap;
 	u_char a[6];
-	char namebuf[1024];
 
 	/*
 	 * In AIX 7.1 and 7.2: int ether_hostton(char *, struct ether_addr *);
 	 */
-	pcapint_strlcpy(namebuf, name, sizeof(namebuf));
+	char *namebuf = strdup(name);
+	if (namebuf == NULL)
+		return NULL;
 	ap = NULL;
 	if (ether_hostton(namebuf, (struct ether_addr *)a) == 0) {
 		ap = (u_char *)malloc(6);
 		if (ap != NULL)
 			memcpy((char *)ap, (char *)a, 6);
 	}
+	free(namebuf);
 	return (ap);
 }
 #endif
