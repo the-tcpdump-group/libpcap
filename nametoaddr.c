@@ -232,7 +232,14 @@ pcap_nametonetaddr(const char *name)
 	 * We have Linux's reentrant getnetbyname_r().
 	 */
 	struct netent result_buf;
-	char buf[1024];	/* arbitrary size */
+	/*
+	 * "A buffer of length 1024 bytes should be sufficient for most
+	 * applications." -- getnetbyname_r(3)
+	 *
+	 * Zero-initialise the entire buffer because otherwise Clang
+	 * MemorySanitizer tends to trigger downstream in glibc NSS code.
+	 */
+	char buf[1024] = {0};
 	int h_errnoval;
 	int err;
 
