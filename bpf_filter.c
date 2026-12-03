@@ -624,8 +624,27 @@ DIAG_ON_TAUTOLOGICAL_COMPARE
 				 * and enforced, and that the pointer does not
 				 * overflow.
 				 */
-				if (from + p->k >= len)
-					return 0;
+				/*
+					 * Check that the jump target is within the
+					 * code block regardless of the direction.  The
+					 * offset is interpreted as a signed 32-bit
+					 * value, so a backward jump (used by
+					 * "protochain") lands on a negative target and
+					 * is rejected just as it was before, and the
+					 * arithmetic is done in a wider type so that it
+					 * cannot overflow - the previous 32-bit unsigned
+					 * addition wrapped for negative offsets, which
+					 * triggers an unsigned-integer-overflow
+					 * diagnostic under UBSan (libpcap issue
+					 * #1730).  The accept/reject verdict is
+					 * unchanged for every (from, k, len) triple,
+					 * including all the wrapping ones; the wider
+					 * type only removes the intermediate overflow.
+					 */
+					if ((int64_t)from + (int32_t)p->k < 0 ||
+					    (int64_t)from + (int32_t)p->k >=
+					    (int64_t)len)
+						return 0;
 				/*
 				 * The only type of infinite loop that can be
 				 * detected in this function is a "ja L" that
