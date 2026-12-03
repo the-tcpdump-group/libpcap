@@ -44,6 +44,7 @@
 
 #include "thread-local.h"
 #include "bpf_opcodes.h"
+#include "no_sanitize.h"
 
 #ifdef HAVE_OS_PROTO_H
 #include "os-proto.h"
@@ -127,6 +128,7 @@ bpf_print_abs_load_operand(char *buf, size_t bufsize, const struct bpf_insn *p)
 		(void)snprintf(buf, bufsize, "[%d]", p->k);
 }
 
+UNSIGNED_OVERFLOW_OK
 char *
 bpf_image(const struct bpf_insn *p, int n)
 {
@@ -244,6 +246,7 @@ bpf_image(const struct bpf_insn *p, int n)
 
 	case OPCODE_JA:
 		op = "ja";
+		// This can trigger -fsanitize=unsigned-integer-overflow.
 		(void)snprintf(operand_buf, sizeof operand_buf, "%d", n + 1 + p->k);
 		operand = operand_buf;
 		break;

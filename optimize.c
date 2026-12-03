@@ -1182,6 +1182,7 @@ opt_peep(opt_state_t *opt_state, struct block *b)
  * do various optimizations.  This code would be cleaner if symbolic
  * evaluation and code transformations weren't folded together.
  */
+UNSIGNED_OVERFLOW_OK
 static void
 opt_stmt(opt_state_t *opt_state, struct stmt *s, bpf_u_int32 val[], int alter)
 {
@@ -1239,7 +1240,11 @@ opt_stmt(opt_state_t *opt_state, struct stmt *s, bpf_u_int32 val[], int alter)
 	case OPCODE_NEG:
 		if (alter && opt_state->vmap[val[A_ATOM]].is_const) {
 			s->code = OPCODE_LOAD(BPF_W, BPF_IMM);
-			// See the comment in gencode.h.
+			/*
+			 * See the comment in gencode.h.  Also this triggers
+			 * -fsanitize=unsigned-integer-overflow unless the
+			 * constant is zero.
+			 */
 			s->k = UINT_NEG(opt_state->vmap[val[A_ATOM]].const_val);
 			val[A_ATOM] = K(s->k);
 		}

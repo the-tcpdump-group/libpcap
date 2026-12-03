@@ -55,4 +55,13 @@
 #define UNSIGNED_SHIFT_OK
 #endif
 
+/*
+ * Same as the above, except this option became available much earlier.
+ */
+#if PCAP_IS_AT_LEAST_CLANG_VERSION(3, 3) && __has_attribute(no_sanitize)
+#define UNSIGNED_OVERFLOW_OK	__attribute__((no_sanitize("unsigned-integer-overflow")))
+#else
+#define UNSIGNED_OVERFLOW_OK
+#endif
+
 #endif /* NO_SANITIZE_H */

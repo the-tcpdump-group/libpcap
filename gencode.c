@@ -6493,6 +6493,7 @@ lookup_proto(compiler_state_t *cstate, const char *name, const struct qual q)
  * This primitive is non-directional by design, so the grammar does not allow
  * to qualify it with a direction.
  */
+UNSIGNED_OVERFLOW_OK
 static struct block *
 gen_protochain(compiler_state_t *cstate, bpf_u_int32 v, uint8_t proto)
 {
@@ -6695,7 +6696,10 @@ gen_protochain(compiler_state_t *cstate, bpf_u_int32 v, uint8_t proto)
 	s[i] = NEW_STMT_LD_M(cstate, reg2);
 	i++;
 
-	/* goto again; (must use BPF_JA for backward jump) */
+	/*
+	 * goto again; (must use BPF_JA for backward jump)
+	 * This always triggers -fsanitize=unsigned-integer-overflow.
+	 */
 	s[i] = NEW_STMT_JA(cstate, again - i - 1);
 	i++;
 
@@ -7993,6 +7997,7 @@ is_loadi(const struct arth *a)
  * a might be clobbered by longjmp - yeah, it might, but *WHO CARES*?
  * It's not *used* after setjmp returns.
  */
+UNSIGNED_OVERFLOW_OK
 struct arth *
 gen_neg(compiler_state_t *cstate, struct arth *a_arg)
 {
@@ -8009,7 +8014,8 @@ gen_neg(compiler_state_t *cstate, struct arth *a_arg)
 		/*
 		 * An immediate value is the best case scenario.  Calculate the
 		 * negative now the same way as in the optimizer and in the
-		 * interpreter (see the comment in gencode.h).
+		 * interpreter (see the comment in gencode.h).  Also this
+		 * triggers -fsanitize=unsigned-integer-overflow unless k == 0.
 		 */
 		a->s->s.k = UINT_NEG(a->s->s.k);
 	} else {

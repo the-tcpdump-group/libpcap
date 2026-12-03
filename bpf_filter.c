@@ -46,6 +46,7 @@
 #include "diag-control.h"
 #include "gencode.h"
 #include "bpf_opcodes.h"
+#include "no_sanitize.h"
 
 #ifndef _WIN32
 #include <sys/param.h>
@@ -95,6 +96,7 @@
  *
  * Thanks to Ani Sinha <ani@arista.com> for providing initial implementation
  */
+UNSIGNED_OVERFLOW_OK
 #if defined(SKF_AD_VLAN_TAG_PRESENT)
 u_int
 pcapint_filter_with_aux_data(const struct bpf_insn *pc, const u_int proglen,
@@ -312,6 +314,9 @@ DIAG_ON_DEFAULT_ONLY_SWITCH
 			 * to 32-bit unsigned is safe in both cases because:
 			 * pc0 <= pc < pc0 + proglen, therefore:
 			 * 0 <= pc - pc0 < proglen <= BPF_MAXINSNS < INT32_MAX
+			 *
+			 * Also this can trigger
+			 * -fsanitize=unsigned-integer-overflow.
 			 */
 			if ((bpf_u_int32)(pc - pc0) + 1 + pc->k >= proglen)
 				return 0;
@@ -458,7 +463,10 @@ DIAG_ON_DEFAULT_ONLY_SWITCH
 			continue;
 
 		case OPCODE_NEG:
-			// See the comment in gencode.h.
+			/*
+			 * See the comment in gencode.h.  Also this triggers
+			 * -fsanitize=unsigned-integer-overflow unless A == 0.
+			 */
 			A = UINT_NEG(A);
 			continue;
 
@@ -565,6 +573,7 @@ pcapint_valid_insn(const struct bpf_insn *insn)
  * The kernel needs to be able to verify an application's filter code.
  * Otherwise, a bogus program could easily crash the system.
  */
+UNSIGNED_OVERFLOW_OK
 int
 pcapint_validate_filter(const struct bpf_insn *f, const unsigned len)
 {
@@ -623,6 +632,9 @@ DIAG_ON_TAUTOLOGICAL_COMPARE
 				 * are that BPF_MAXINSNS is correctly defined
 				 * and enforced, and that the pointer does not
 				 * overflow.
+				 *
+				 * Also this can trigger
+				 * -fsanitize=unsigned-integer-overflow.
 				 */
 				if (from + p->k >= len)
 					return 0;
