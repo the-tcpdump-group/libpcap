@@ -1,5 +1,13 @@
 DayOfTheWeek, Month DD, YYYY / The Tcpdump Group
   Summary for 1.11.2 libpcap release (so far!)
+    Source code:
+      Clean up the implementation of pcap_dump_*open() routines.
+        (Issue #1781)
+    Documentation:
+      Document that pcap_dump_fopen() never closes the FILE * handed to
+        it. (Issue #1781)
+      Make some other improvements to the description of
+        pcap_dump_fopen() and pcap_dump_open_append().
 
 Tuesday, November 24, 2026 / The Tcpdump Group
   Summary for 1.11.1 libpcap release
