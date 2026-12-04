@@ -83,7 +83,7 @@ void fileconf_read(void)
 			lineno++;
 
 			linelen = strlen(line);
-			if (line[linelen - 1] != '\n')
+			if (linelen == 0 || line[linelen - 1] != '\n')
 			{
 				int c;
 

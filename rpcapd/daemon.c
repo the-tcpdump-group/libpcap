@@ -899,6 +899,26 @@ daemon_serviceloop(PCAP_SOCKET sockctrl, int isactive, char *passiveClients,
 					break;
 				}
 
+				if (session != NULL)
+				{
+					// A capture session is already running;
+					// don't orphan or leak it.
+					if (rpcap_senderror(pars.sockctrl, pars.ssl,
+					    header.ver,
+					    PCAP_ERR_STARTCAPTURE,
+					    "Capture session already started",
+					    errbuf) == -1)
+					{
+						rpcapd_log(LOGPRIO_ERROR, "Send to client failed: %s", errbuf);
+						goto end;
+					}
+					if (rpcapd_discard(pars.sockctrl, pars.ssl, plen) == -1)
+					{
+						goto end;
+					}
+					break;
+				}
+
 				if (daemon_msg_startcap_req(header.ver, &pars,
 				    plen, source, data_port, &session,
 				    &samp_param, uses_ssl) == -1)
@@ -934,6 +954,10 @@ daemon_serviceloop(PCAP_SOCKET sockctrl, int isactive, char *passiveClients,
 						rpcapd_log(LOGPRIO_ERROR, "Send to client failed: %s", errbuf);
 						goto end;
 					}
+					if (rpcapd_discard(pars.sockctrl, pars.ssl, plen) == -1)
+					{
+						goto end;
+					}
 				}
 				break;
 			}
@@ -964,10 +988,15 @@ daemon_serviceloop(PCAP_SOCKET sockctrl, int isactive, char *passiveClients,
 
 			case RPCAP_MSG_ENDCAP_REQ:		// The other endpoint close the current capture session
 			{
+				// Discard any unexpected payload.
+				if (rpcapd_discard(pars.sockctrl, pars.ssl, plen) == -1)
+				{
+					goto end;
+				}
 				if (session)
 				{
 					// Save statistics (we can need them in the future)
-					if (pcap_stats(session->fp, &stats))
+					if (pcap_stats(session->fp, &stats) == 0)
 					{
 						svrcapt = session->TotCapt;
 					}
@@ -993,11 +1022,15 @@ daemon_serviceloop(PCAP_SOCKET sockctrl, int isactive, char *passiveClients,
 				}
 				else
 				{
-					rpcap_senderror(pars.sockctrl, pars.ssl,
+					if (rpcap_senderror(pars.sockctrl, pars.ssl,
 					    header.ver,
 					    PCAP_ERR_ENDCAPTURE,
 					    "Device not opened. Cannot close the capture",
-					    errbuf);
+					    errbuf) == -1)
+					{
+						rpcapd_log(LOGPRIO_ERROR, "Send to client failed: %s", errbuf);
+						goto end;
+					}
 				}
 				break;
 			}
@@ -1084,7 +1117,7 @@ daemon_serviceloop(PCAP_SOCKET sockctrl, int isactive, char *passiveClients,
 				snprintf(errmsgbuf, PCAP_ERRBUF_SIZE, "Unknown message type %u", header.type);
 				if (rpcap_senderror(pars.sockctrl, pars.ssl,
 				    header.ver, PCAP_ERR_WRONGMSG,
-				    errbuf, errmsgbuf) == -1)
+				    errmsgbuf, errbuf) == -1)
 				{
 					rpcapd_log(LOGPRIO_ERROR, "Send to client failed: %s", errbuf);
 					goto end;
@@ -1642,6 +1675,12 @@ daemon_msg_findallif_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen)
 	replylen = 0;
 	for (d = alldevs; d != NULL; d = d->next)
 	{
+		if (nif == UINT16_MAX) {
+			pcapint_strlcpy(errmsgbuf,
+			    "Number of interfaces doesn't fit in 16 bits",
+			    sizeof (errmsgbuf));
+			goto error;
+		}
 		nif++;
 
 		if (d->description) {
@@ -1670,6 +1709,8 @@ daemon_msg_findallif_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen)
 		uint16_t naddrs = 0;
 		for (address = d->addresses; address != NULL; address = address->next)
 		{
+			if (address->addr == NULL)
+				continue;
 			/*
 			 * Send only IPv4 and IPv6 addresses over the wire.
 			 */
@@ -1680,7 +1721,7 @@ daemon_msg_findallif_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen)
 				CHECK_AND_INCREASE_REPLY_LEN(sizeof(struct rpcap_sockaddr) * 4);
 				if (naddrs == UINT16_MAX) {
 					pcapint_strlcpy(errmsgbuf,
-					    "Number of interfaces doesn't fit in 16 bits",
+					    "Number of addresses doesn't fit in 16 bits",
 					    sizeof (errmsgbuf));
 					goto error;
 				}
@@ -1739,6 +1780,8 @@ daemon_msg_findallif_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen)
 		uint16_t naddrs = 0;
 		for (address = d->addresses; address != NULL; address = address->next)
 		{
+			if (address->addr == NULL)
+				continue;
 			/*
 			 * Send only IPv4 and IPv6 addresses over the wire.
 			 */
@@ -1776,6 +1819,8 @@ daemon_msg_findallif_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen)
 		{
 			struct rpcap_sockaddr *sockaddr;
 
+			if (address->addr == NULL)
+				continue;
 			/*
 			 * Send only IPv4 and IPv6 addresses over the wire.
 			 */
@@ -1849,7 +1894,7 @@ daemon_msg_open_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 {
 	char errbuf[PCAP_ERRBUF_SIZE];		// buffer for network errors
 	char errmsgbuf[PCAP_ERRBUF_SIZE];	// buffer for errors to send to the client
-	pcap_t *fp;				// pcap_t main variable
+	pcap_t *fp = NULL;			// pcap_t main variable
 	int nread;
 	char sendbuf[RPCAP_NETBUF_SIZE];	// temporary buffer in which data to be sent is buffered
 	int sendbufidx = 0;			// index which keeps the number of bytes currently buffered
@@ -1915,6 +1960,7 @@ daemon_msg_open_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 
 	// We're done with the pcap_t.
 	pcap_close(fp);
+	fp = NULL;
 
 	// Send the reply.
 	if (sock_send(pars->sockctrl, pars->ssl, sendbuf, sendbufidx, errbuf, PCAP_ERRBUF_SIZE) == -1)
@@ -1925,6 +1971,9 @@ daemon_msg_open_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 	return 0;
 
 error:
+	if (fp != NULL)
+		pcap_close(fp);
+
 	if (rpcap_senderror(pars->sockctrl, pars->ssl, ver, PCAP_ERR_OPEN,
 	    errmsgbuf, errbuf) == -1)
 	{
@@ -1990,7 +2039,7 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 	// to enforce encryption, as SSL is not supported yet with UDP:
 	if (uses_ssl && (startcapreq.flags & RPCAP_STARTCAPREQ_FLAG_DGRAM))
 	{
-		snprintf(errbuf, PCAP_ERRBUF_SIZE,
+		snprintf(errmsgbuf, PCAP_ERRBUF_SIZE,
 		    "SSL not supported with UDP forward of remote packets");
 		goto error;
 	}
@@ -2190,10 +2239,10 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 
 		if (socktemp == INVALID_SOCKET)
 		{
-			sock_geterrmsg(errbuf, PCAP_ERRBUF_SIZE,
+			sock_geterrmsg(errmsgbuf, PCAP_ERRBUF_SIZE,
 			   "accept() failed");
 			rpcapd_log(LOGPRIO_ERROR, "Accept of data connection failed: %s",
-			    errbuf);
+			    errmsgbuf);
 			goto error;
 		}
 
@@ -2209,10 +2258,10 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 		/* In both active or passive cases, wait for the client to initiate the
 		 * TLS handshake. Yes during that time the control socket will not be
 		 * served, but the same was true from the above call to accept(). */
-		ssl = ssl_promotion(1, session->sockdata, errbuf, PCAP_ERRBUF_SIZE);
+		ssl = ssl_promotion(1, session->sockdata, errmsgbuf, PCAP_ERRBUF_SIZE);
 		if (! ssl)
 		{
-			rpcapd_log(LOGPRIO_ERROR, "TLS handshake failed: %s", errbuf);
+			rpcapd_log(LOGPRIO_ERROR, "TLS handshake failed: %s", errmsgbuf);
 			goto error;
 		}
 #endif
@@ -2225,7 +2274,7 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 	    (void *) session, 0, NULL);
 	if (session->thread == 0)
 	{
-		snprintf(errbuf, PCAP_ERRBUF_SIZE, "Error creating the data thread");
+		snprintf(errmsgbuf, PCAP_ERRBUF_SIZE, "Error creating the data thread");
 		goto error;
 	}
 #else
@@ -2233,7 +2282,7 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 	    (void *) session);
 	if (ret != 0)
 	{
-		pcapint_fmt_errmsg_for_errno(errbuf, PCAP_ERRBUF_SIZE,
+		pcapint_fmt_errmsg_for_errno(errmsgbuf, PCAP_ERRBUF_SIZE,
 		    ret, "Error creating the data thread");
 		goto error;
 	}
@@ -2838,7 +2887,7 @@ static void noop_handler(int sign _U_)
 static void
 daemon_seraddr(struct sockaddr_storage *sockaddrin, struct rpcap_sockaddr *sockaddrout)
 {
-	memset(sockaddrout, 0, sizeof(struct sockaddr_storage));
+	memset(sockaddrout, 0, sizeof(struct rpcap_sockaddr));
 
 	// There can be the case in which the sockaddrin is not available
 	if (sockaddrin == NULL) return;
