@@ -76,6 +76,7 @@ INSTALL_DATA = @INSTALL_DATA@
 
 SRC = @VALGRINDTEST_SRC@ \
 	activatetest.c \
+	bpf_bounds_test.c \
 	can_set_rfmon_test.c \
 	capturetest.c \
 	enumeratetest.c \
@@ -107,6 +108,10 @@ all: $(TESTS)
 
 activatetest: $(srcdir)/activatetest.c ../libpcap.a
 	$(CC) $(FULL_CFLAGS) -I. -L. -o $@ $(srcdir)/activatetest.c \
+	    ../libpcap.a $(LIBS)
+
+bpf_bounds_test: $(srcdir)/bpf_bounds_test.c ../libpcap.a
+	$(CC) $(FULL_CFLAGS) -I. -L. -o $@ $(srcdir)/bpf_bounds_test.c \
 	    ../libpcap.a $(LIBS)
 
 capturetest: $(srcdir)/capturetest.c $(srcdir)/test-util.c ../libpcap.a

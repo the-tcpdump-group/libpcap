@@ -3,6 +3,7 @@ Makefile
 *.dSYM
 *.o
 /activatetest
+/bpf_bounds_test
 /can_set_rfmon_test
 /capturetest
 /enumeratetest

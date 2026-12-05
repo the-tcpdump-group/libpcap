@@ -121,6 +121,8 @@ pcapint_filter_with_aux_data(const struct bpf_insn *pc, const u_int proglen,
 		return (u_int)-1;
 	if (proglen < 1 || proglen > BPF_MAXINSNS)
 		return 0;
+	if (p == NULL && buflen > 0)
+		return 0;
 
 	/*
 	 * Require the current instruction pointer not to overflow for both the
@@ -133,33 +135,36 @@ pcapint_filter_with_aux_data(const struct bpf_insn *pc, const u_int proglen,
 	 * conditional jump directing the interpreter beyond the program end.
 	 * Unconditional jumps mean a larger problem space, which the BPF_JA
 	 * case below addresses separately.
+	 *
+	 * Check the bound in integer arithmetic before forming pc + proglen
+	 * so we never invoke pointer-overflow undefined behavior (which an
+	 * optimizing compiler may assume cannot occur and elide).
 	 */
-	const struct bpf_insn *pcend = pc + proglen;
-	if (pcend + UINT8_MAX < pc)
+	if ((uintptr_t)pc > UINTPTR_MAX - ((size_t)proglen + UINT8_MAX) * sizeof(*pc))
 		return 0;
+	const struct bpf_insn *pcend = pc + proglen;
 
 	A = 0;
 	X = 0;
 	uint32_t mem[BPF_MEMWORDS] = {0};
 	const struct bpf_insn *pc0 = pc;
 	unsigned backward_jumps = 0;
-	--pc;
 	for (;;) {
-		++pc;
 		if (pc >= pcend)
 			return 0;
-		switch (pc->code) {
+		const struct bpf_insn *cur = pc++;
+		switch (cur->code) {
 
 		default:
 			return 0;
 		case OPCODE_RET(BPF_K):
-			return pc->k;
+			return cur->k;
 
 		case OPCODE_RET(BPF_A):
 			return A;
 
 		case OPCODE_LOAD(BPF_W, BPF_ABS):
-			k = pc->k;
+			k = cur->k;
 			if (k > buflen || sizeof(int32_t) > buflen - k) {
 				return 0;
 			}
@@ -167,7 +172,7 @@ pcapint_filter_with_aux_data(const struct bpf_insn *pc, const u_int proglen,
 			continue;
 
 		case OPCODE_LOAD(BPF_H, BPF_ABS):
-			k = pc->k;
+			k = cur->k;
 			if (k > buflen || sizeof(int16_t) > buflen - k) {
 				return 0;
 			}
@@ -182,7 +187,7 @@ pcapint_filter_with_aux_data(const struct bpf_insn *pc, const u_int proglen,
 			 * tags available as meta-data.
 			 */
 DIAG_OFF_DEFAULT_ONLY_SWITCH
-			switch (pc->k) {
+			switch (cur->k) {
 
 #if defined(SKF_AD_VLAN_TAG_PRESENT)
 			case SKF_AD_OFF + SKF_AD_VLAN_TAG:
@@ -198,7 +203,7 @@ DIAG_OFF_DEFAULT_ONLY_SWITCH
 				break;
 #endif
 			default:
-				k = pc->k;
+				k = cur->k;
 				if (k >= buflen) {
 					return 0;
 				}
@@ -217,8 +222,8 @@ DIAG_ON_DEFAULT_ONLY_SWITCH
 			continue;
 
 		case OPCODE_LOAD(BPF_W, BPF_IND):
-			k = X + pc->k;
-			if (pc->k > buflen || X > buflen - pc->k ||
+			k = X + cur->k;
+			if (cur->k > buflen || X > buflen - cur->k ||
 			    sizeof(int32_t) > buflen - k) {
 				return 0;
 			}
@@ -226,8 +231,8 @@ DIAG_ON_DEFAULT_ONLY_SWITCH
 			continue;
 
 		case OPCODE_LOAD(BPF_H, BPF_IND):
-			k = X + pc->k;
-			if (X > buflen || pc->k > buflen - X ||
+			k = X + cur->k;
+			if (X > buflen || cur->k > buflen - X ||
 			    sizeof(int16_t) > buflen - k) {
 				return 0;
 			}
@@ -235,139 +240,127 @@ DIAG_ON_DEFAULT_ONLY_SWITCH
 			continue;
 
 		case OPCODE_LOAD(BPF_B, BPF_IND):
-			k = X + pc->k;
-			if (pc->k >= buflen || X >= buflen - pc->k) {
+			k = X + cur->k;
+			if (cur->k >= buflen || X >= buflen - cur->k) {
 				return 0;
 			}
 			A = p[k];
 			continue;
 
 		case OPCODE_LOADX(BPF_B, BPF_MSH):
-			k = pc->k;
+			k = cur->k;
 			if (k >= buflen) {
 				return 0;
 			}
-			X = (p[pc->k] & 0xf) << 2;
+			X = (p[cur->k] & 0xf) << 2;
 			continue;
 
 		case OPCODE_LOAD(BPF_W, BPF_IMM):
-			A = pc->k;
+			A = cur->k;
 			continue;
 
 		case OPCODE_LOADX(BPF_W, BPF_IMM):
-			X = pc->k;
+			X = cur->k;
 			continue;
 
 		case OPCODE_LOAD(BPF_W, BPF_MEM):
-			if (pc->k >= BPF_MEMWORDS)
+			if (cur->k >= BPF_MEMWORDS)
 				return 0;
-			A = mem[pc->k];
+			A = mem[cur->k];
 			continue;
 
 		case OPCODE_LOADX(BPF_W, BPF_MEM):
-			if (pc->k >= BPF_MEMWORDS)
+			if (cur->k >= BPF_MEMWORDS)
 				return 0;
-			X = mem[pc->k];
+			X = mem[cur->k];
 			continue;
 
 		case OPCODE_ST_M:
-			if (pc->k >= BPF_MEMWORDS)
+			if (cur->k >= BPF_MEMWORDS)
 				return 0;
-			mem[pc->k] = A;
+			mem[cur->k] = A;
 			continue;
 
 		case OPCODE_STX_M:
-			if (pc->k >= BPF_MEMWORDS)
+			if (cur->k >= BPF_MEMWORDS)
 				return 0;
-			mem[pc->k] = X;
+			mem[cur->k] = X;
 			continue;
 
 		case OPCODE_JA:
 			/*
-			 * The pointer (pc) decrements and increments in units
-			 * of sizeof(struct bpf_insn) == 8 bytes.  The number
-			 * of units is in the [INT32_MIN, INT32_MAX] interval,
-			 * hence the result can point before the beginning or
-			 * beyond the end of the filter program and can under-
-			 * or overflow; also on 32-bit architectures it can
-			 * under- or overflow more than once and can test
-			 * negative for underflow, overflow and out-of-range
-			 * conditions after under- or overflowing at least
-			 * once.
+			 * The pointer (pc) has already advanced past 'cur' to
+			 * the next sequential instruction (cur + 1).  Compute
+			 * the target index in 32-bit unsigned arithmetic and
+			 * validate it before updating 'pc' from pc0 so that we
+			 * never form an out-of-bounds pointer before pc0 or
+			 * beyond pcend (including when jumping backward to
+			 * instruction 0).
 			 *
-			 * However, it has been verified above that the program
-			 * length is sufficiently small and the pointer does
-			 * not wrap within the bounds of the filter program, so
-			 * there is a one-to-one correspondence between BPF
-			 * program counter values [0, proglen) and all valid
-			 * values of the pointer.  In other words, after this
-			 * unconditional jump the pointer arithmetic result
-			 * will be valid iff BPF program counter value will be
-			 * valid.  For the latter problem the solution is
-			 * almost the same as in the validator.
-			 *
-			 * The main difference is that here the current value
-			 * of BPF program counter is not a 32-bit unsigned
-			 * variable, but a ptrdiff_t expression, which is
-			 * 64-bit signed on 64-bit architectures and 32-bit
-			 * signed on 32-bit architectures.  However, the cast
-			 * to 32-bit unsigned is safe in both cases because:
-			 * pc0 <= pc < pc0 + proglen, therefore:
-			 * 0 <= pc - pc0 < proglen <= BPF_MAXINSNS < INT32_MAX
+			 * Since pc0 < pc <= pc0 + proglen <= pc0 + BPF_MAXINSNS
+			 * and BPF_MAXINSNS < INT32_MAX, casting (pc - pc0) to
+			 * bpf_u_int32 is exact on both 32-bit and 64-bit
+			 * architectures.
 			 *
 			 * Also this can trigger
 			 * -fsanitize=unsigned-integer-overflow.
 			 */
-			if ((bpf_u_int32)(pc - pc0) + 1 + pc->k >= proglen)
-				return 0;
-			/*
-			 * Terminate the program if this is a non-forward jump
-			 * and is:
-			 * - a guaranteed infinite loop because it jumps to
-			 *   itself (exactly the same as in the validator), or
-			 * - a backward jump after many enough backward jumps
-			 *   already made for this packet.
-			 */
-			if ((bpf_int32)pc->k < 0 && ((bpf_int32)pc->k == -1 ||
-			    backward_jumps++ >= MAX_BACKWARD_JUMPS))
-				return 0;
-			/*
-			 * XXX - we currently implement "ip6 protochain"
-			 * with backward jumps, so sign-extend pc->k.
-			 */
-			pc += (bpf_int32)pc->k;
+			{
+				const bpf_u_int32 next =
+				    (bpf_u_int32)(pc - pc0) + cur->k;
+				if (next >= proglen)
+					return 0;
+				/*
+				 * Terminate the program if this is a
+				 * non-forward jump and is:
+				 * - a guaranteed infinite loop because it jumps
+				 *   to itself (exactly the same as in the
+				 *   validator), or
+				 * - a backward jump after many enough backward
+				 *   jumps already made for this packet.
+				 */
+				if ((bpf_int32)cur->k < 0 &&
+				    ((bpf_int32)cur->k == -1 ||
+				    backward_jumps++ >= MAX_BACKWARD_JUMPS))
+					return 0;
+				/*
+				 * XXX - we currently implement "ip6 protochain"
+				 * with backward jumps, so 'next' may be < cur.
+				 */
+				pc = pc0 + next;
+			}
 			continue;
 
 		case OPCODE_BRANCH_K(BPF_JGT):
-			pc += (A > pc->k) ? pc->jt : pc->jf;
+			pc += (A > cur->k) ? cur->jt : cur->jf;
 			continue;
 
 		case OPCODE_BRANCH_K(BPF_JGE):
-			pc += (A >= pc->k) ? pc->jt : pc->jf;
+			pc += (A >= cur->k) ? cur->jt : cur->jf;
 			continue;
 
 		case OPCODE_BRANCH_K(BPF_JEQ):
-			pc += (A == pc->k) ? pc->jt : pc->jf;
+			pc += (A == cur->k) ? cur->jt : cur->jf;
 			continue;
 
 		case OPCODE_BRANCH_K(BPF_JSET):
-			pc += (A & pc->k) ? pc->jt : pc->jf;
+			pc += (A & cur->k) ? cur->jt : cur->jf;
 			continue;
 
 		case OPCODE_BRANCH_X(BPF_JGT):
-			pc += (A > X) ? pc->jt : pc->jf;
+			pc += (A > X) ? cur->jt : cur->jf;
 			continue;
 
 		case OPCODE_BRANCH_X(BPF_JGE):
-			pc += (A >= X) ? pc->jt : pc->jf;
+			pc += (A >= X) ? cur->jt : cur->jf;
 			continue;
 
 		case OPCODE_BRANCH_X(BPF_JEQ):
-			pc += (A == X) ? pc->jt : pc->jf;
+			pc += (A == X) ? cur->jt : cur->jf;
 			continue;
 
 		case OPCODE_BRANCH_X(BPF_JSET):
-			pc += (A & X) ? pc->jt : pc->jf;
+			pc += (A & X) ? cur->jt : cur->jf;
 			continue;
 
 		case OPCODE_ALU_X(BPF_ADD):
@@ -417,49 +410,49 @@ DIAG_ON_DEFAULT_ONLY_SWITCH
 			continue;
 
 		case OPCODE_ALU_K(BPF_ADD):
-			A += pc->k;
+			A += cur->k;
 			continue;
 
 		case OPCODE_ALU_K(BPF_SUB):
-			A -= pc->k;
+			A -= cur->k;
 			continue;
 
 		case OPCODE_ALU_K(BPF_MUL):
-			A *= pc->k;
+			A *= cur->k;
 			continue;
 
 		case OPCODE_ALU_K(BPF_DIV):
-			if (pc->k == 0)
+			if (cur->k == 0)
 				return 0;
-			A /= pc->k;
+			A /= cur->k;
 			continue;
 
 		case OPCODE_ALU_K(BPF_MOD):
-			if (pc->k == 0)
+			if (cur->k == 0)
 				return 0;
-			A %= pc->k;
+			A %= cur->k;
 			continue;
 
 		case OPCODE_ALU_K(BPF_AND):
-			A &= pc->k;
+			A &= cur->k;
 			continue;
 
 		case OPCODE_ALU_K(BPF_OR):
-			A |= pc->k;
+			A |= cur->k;
 			continue;
 
 		case OPCODE_ALU_K(BPF_XOR):
-			A ^= pc->k;
+			A ^= cur->k;
 			continue;
 
 		case OPCODE_ALU_K(BPF_LSH):
 			// See the comment in gencode.h.
-			A = UINT32_LSH(A, pc->k);
+			A = UINT32_LSH(A, cur->k);
 			continue;
 
 		case OPCODE_ALU_K(BPF_RSH):
 			// See the comment in gencode.h.
-			A = UINT32_RSH(A, pc->k);
+			A = UINT32_RSH(A, cur->k);
 			continue;
 
 		case OPCODE_NEG:
@@ -580,11 +573,12 @@ pcapint_validate_filter(const struct bpf_insn *f, const unsigned len)
 	u_int i, from;
 	const struct bpf_insn *p;
 
-	// This also rejects any negative argument converted to unsigned.
-DIAG_OFF_TAUTOLOGICAL_COMPARE
-	if (len < 1 || len > BPF_MAXINSNS || f + len < f)
+	// This also rejects any negative argument converted to unsigned,
+	// NULL filter pointers, and address-space wraparound without invoking
+	// pointer-overflow undefined behavior.
+	if (f == NULL || len < 1 || len > BPF_MAXINSNS ||
+	    (uintptr_t)f > UINTPTR_MAX - (size_t)len * sizeof(*f))
 		return 0;
-DIAG_ON_TAUTOLOGICAL_COMPARE
 
 	for (i = 0; i < len; ++i) {
 		p = &f[i];

@@ -496,6 +496,7 @@ pcap_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 	FILE *fp = p->rfile;
 	size_t amt_read;
 	bpf_u_int32 t;
+	bpf_u_int32 ts_usec;
 
 	/*
 	 * Read the packet header; the structure we use as a buffer
@@ -527,12 +528,12 @@ pcap_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 		hdr->caplen = PCAP_BSWAP_32(sf_hdr.caplen);
 		hdr->len = PCAP_BSWAP_32(sf_hdr.len);
 		hdr->ts.tv_sec = PCAP_BSWAP_32(sf_hdr.ts.tv_sec);
-		hdr->ts.tv_usec = PCAP_BSWAP_32(sf_hdr.ts.tv_usec);
+		ts_usec = PCAP_BSWAP_32(sf_hdr.ts.tv_usec);
 	} else {
 		hdr->caplen = sf_hdr.caplen;
 		hdr->len = sf_hdr.len;
 		hdr->ts.tv_sec = sf_hdr.ts.tv_sec;
-		hdr->ts.tv_usec = sf_hdr.ts.tv_usec;
+		ts_usec = sf_hdr.ts.tv_usec;
 	}
 
 	switch (ps->scale_type) {
@@ -541,14 +542,17 @@ pcap_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 		/*
 		 * Just pass the time stamp through.
 		 */
+		hdr->ts.tv_usec = ts_usec;
 		break;
 
 	case SCALE_UP:
 		/*
 		 * File has microseconds, user wants nanoseconds; convert
-		 * it.
+		 * it in unsigned arithmetic to avoid signed integer
+		 * overflow on platforms with 32-bit tv_usec if the file
+		 * contains an out-of-range microsecond value.
 		 */
-		hdr->ts.tv_usec = hdr->ts.tv_usec * 1000;
+		hdr->ts.tv_usec = ts_usec * 1000U;
 		break;
 
 	case SCALE_DOWN:
@@ -556,7 +560,7 @@ pcap_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 		 * File has nanoseconds, user wants microseconds; convert
 		 * it.
 		 */
-		hdr->ts.tv_usec = hdr->ts.tv_usec / 1000;
+		hdr->ts.tv_usec = ts_usec / 1000;
 		break;
 	}
 
