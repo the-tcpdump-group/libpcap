@@ -259,6 +259,7 @@ You can get around this by installing GCC.
 	portability-exec.h  - Portability declarations/definitions for executables
 	portability.h	    - Portability declarations/definitions
 	ppp.h		    - Point to Point Protocol definitions
+	releasetar.txt	    - the expected listing of a release tarball
 	rpcap-protocol.c    - RPCAP client/server common routines
 	rpcap-protocol.h    - RPCAP client/server common prototypes
 	savefile.c	    - offline support
