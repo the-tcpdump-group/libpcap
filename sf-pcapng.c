@@ -637,6 +637,7 @@ add_interface(pcap_t *p, struct interface_description_block *idbp,
 			new_ifaces_size = 1;
 			new_ifaces = malloc(sizeof (struct pcap_ng_if));
 		} else {
+			size_t new_ifaces_count;
 			/*
 			 * It's not currently empty; double its size.
 			 * (Perhaps overkill once we have a lot of interfaces.)
@@ -671,7 +672,8 @@ add_interface(pcap_t *p, struct interface_description_block *idbp,
 			 * with a 64-bit size_t, as new_ifaces_size is
 			 * 32 bits.
 			 */
-			if (new_ifaces_size > SIZE_MAX / sizeof (struct pcap_ng_if)) {
+			new_ifaces_count = new_ifaces_size;
+			if (new_ifaces_count > SIZE_MAX / sizeof (struct pcap_ng_if)) {
 				/*
 				 * As this fails only with 32-bit size_t,
 				 * the multiplication was 32x32->32, and
