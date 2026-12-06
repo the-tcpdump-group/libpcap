@@ -38154,9 +38154,11 @@ foreach my $test (@filter_reject_tests) {
 	} elsif (defined $test->{savefile}) {
 		# The test requires a savefile only.
 		push @ready_to_run, {
+			timeout => defined $test->{timeout} ? $test->{timeout} : undef,
 			label => $label,
 			func => \&run_filter_reject_test,
 			savefile => $test->{savefile},
+			status => defined $test->{status} ? $test->{status} : undef,
 			expected => $test->{errstr},
 		};
 	} else {
