@@ -96,6 +96,8 @@ use constant {
 	EX_DATAERR => 65,
 	# Likewise, EX_NOINPUT if pcap_open_offline() has failed.
 	EX_NOINPUT => 66,
+	# Likewise, EX_IOERR if reading packets from the savefile has failed.
+	EX_IOERR => 74,
 	EX_OSFILE => 72,
 };
 
@@ -31152,6 +31154,11 @@ sub errstr_too_many_regs () {
 #   is what the test expects, rather than some unrelated cause).
 # * timeout (optional, float): override the default test timeout with the
 #   specified value (in seconds).
+# * status (optional, integer): override the expected exit status of
+#   filtertest (by default EX_DATAERR for a test that defines "DLT" and
+#   EX_NOINPUT otherwise); a savefile reject test in which the failure
+#   happens when reading a packet, rather than when opening the file,
+#   uses EX_IOERR.
 #
 # Reject tests that have the filter expression as the only cause of the
 # expected failure must define "DLT" and "expr", may define "netmask" and must
@@ -32205,6 +32212,19 @@ my @filter_reject_tests = (
 		name => 'shb_option_too_long',
 		savefile => 'shb-option-too-long.pcapng',
 		errstr => 'Failed opening: block total length in header 32 and trailer 808464432 don\'t match',
+	},
+
+	{
+		name => 'pcapng_caplen_gt_len_epb',
+		status => EX_IOERR,
+		savefile => 'pcapng-caplen-gt-len-epb.pcapng',
+		errstr => 'invalid packet capture length 100, bigger than packet length 10',
+	},
+	{
+		name => 'pcapng_caplen_gt_len_pb',
+		status => EX_IOERR,
+		savefile => 'pcapng-caplen-gt-len-pb.pcapng',
+		errstr => 'invalid packet capture length 100, bigger than packet length 10',
 	},
 
 	{
@@ -37956,7 +37976,8 @@ sub run_filter_reject_test ($) {
 	push @args, $test->{DLT} if defined $test->{DLT};
 	return run_generic_reject_test
 		defined $test->{timeout} ? $test->{timeout} : $test_timeout,
-		defined $test->{DLT} ? EX_DATAERR : EX_NOINPUT,
+		defined $test->{status} ? $test->{status} :
+			(defined $test->{DLT} ? EX_DATAERR : EX_NOINPUT),
 		$test->{expected},
 		@args;
 }
