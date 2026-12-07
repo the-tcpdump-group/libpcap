@@ -317,6 +317,7 @@ tests/filter/wpa2linkuppassphraseiswireshark.pcap
 tests/linktype-reserved-field-not-zero.pcap
 tests/pcap-invalid-version-1.pcap
 tests/pcap-invalid-version-2.pcap
+tests/pcap-caplen-gt-len.pcap
 tests/pcapng-caplen-gt-len-epb.pcapng
 tests/pcapng-caplen-gt-len-pb.pcapng
 tests/pcapng-invalid-vers-1.pcapng

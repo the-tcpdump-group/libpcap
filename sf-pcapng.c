@@ -1386,17 +1386,6 @@ found:
 	}
 
 	/*
-	 * The captured length must not exceed the packet length; a
-	 * record claiming otherwise is not self-consistent.
-	 */
-	if (hdr->caplen > hdr->len) {
-		snprintf(p->errbuf, PCAP_ERRBUF_SIZE,
-		    "invalid packet capture length %u, bigger than "
-		    "packet length %u", hdr->caplen, hdr->len);
-		return (-1);
-	}
-
-	/*
 	 * Convert the time stamp to seconds and fractions of a second,
 	 * with the fractions being in units of the file-supplied resolution.
 	 */

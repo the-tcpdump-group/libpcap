@@ -32226,6 +32226,12 @@ my @filter_reject_tests = (
 		savefile => 'pcapng-caplen-gt-len-pb.pcapng',
 		errstr => 'invalid packet capture length 100, bigger than packet length 10',
 	},
+	{
+		name => 'pcap_caplen_gt_len',
+		status => EX_IOERR,
+		savefile => 'pcap-caplen-gt-len.pcap',
+		errstr => 'invalid packet capture length 100, bigger than packet length 10',
+	},
 
 	{
 		name => 'bool_reduction_returns_false',

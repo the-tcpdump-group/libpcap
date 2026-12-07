@@ -676,6 +676,20 @@ pcapint_offline_read(pcap_t *p, int cnt, pcap_handler callback, u_char *user)
 		}
 
 		/*
+		 * The captured length must not exceed the packet
+		 * length; a record claiming otherwise is not
+		 * self-consistent, whatever the savefile format.
+		 * Check it here, in the common offline reading
+		 * loop, so that all formats are treated the same.
+		 */
+		if (h.caplen > h.len) {
+			snprintf(p->errbuf, PCAP_ERRBUF_SIZE,
+			    "invalid packet capture length %u, bigger than "
+			    "packet length %u", h.caplen, h.len);
+			return (-1);
+		}
+
+		/*
 		 * OK, we've read a packet; run it through the filter
 		 * and, if it passes, process it.
 		 */
