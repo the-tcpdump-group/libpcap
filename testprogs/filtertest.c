@@ -118,6 +118,7 @@ main(int argc, char **argv)
 	char *p;
 	bpf_u_int32 netmask = PCAP_NETMASK_UNKNOWN;
 
+	program_name = set_program_name(argv[0]);
 	if (atexit(cleanup))
 		error(EX_OSERR, "atexit() failed: %s", pcap_strerror(errno));
 #ifdef _WIN32
@@ -125,8 +126,6 @@ main(int argc, char **argv)
 	if (0 != WSAStartup(MAKEWORD(2, 2), &wsaData))
 		return 1;
 #endif /* _WIN32 */
-
-	program_name = set_program_name(argv[0]);
 
 	opterr = 0;
 	while ((op = getopt(argc, argv, "hdF:gm:Os:S:lqr:")) != -1) {
