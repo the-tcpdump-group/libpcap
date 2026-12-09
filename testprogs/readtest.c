@@ -285,7 +285,7 @@ main(int argc, char **argv)
 				cb_info.payload = PAYLOAD_FULL;
 			else {
 				error(EX_USAGE,
-				    "Invalid argument to -o option\n"
+				    "Invalid argument to -p option\n"
 				    "Valid arguments are \"none\", \"crc32c\", and \"full\"");
 				/* NOTREACHED */
 			}
