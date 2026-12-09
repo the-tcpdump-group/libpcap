@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <inttypes.h>
 #include <limits.h>
 
 #include <errno.h>
@@ -157,6 +158,7 @@ typedef enum {
 
 typedef enum {
 	PAYLOAD_NONE,	/* don't show the payload */
+	PAYLOAD_COUNT,	/* show a count of the total number of payloads read */
 	PAYLOAD_CRC32C,	/* show the CRC-32C of the payload */
 	PAYLOAD_FULL	/* show the payload in full */
 } payload_output;
@@ -164,6 +166,7 @@ typedef enum {
 struct callback_info {
 	metadata_output metadata;
 	payload_output payload;
+	uint64_t packet_count;
 };
 
 /*
@@ -193,6 +196,11 @@ print_packet(u_char *user, const struct pcap_pkthdr *h, const u_char *p)
 
 	case PAYLOAD_NONE:
 		/* Don't print the payload. */
+		break;
+
+	case PAYLOAD_COUNT:
+		/* Don't print anything now, just count the packet. */
+		cb_infop->packet_count++;
 		break;
 
 	case PAYLOAD_CRC32C: {
@@ -241,6 +249,7 @@ main(int argc, char **argv)
 	struct callback_info cb_info = {
 		.metadata = METADATA_ALL,
 		.payload = PAYLOAD_FULL,
+		.packet_count = 0,
 	};
 	union {
 		uint32_t uint;
@@ -275,6 +284,8 @@ main(int argc, char **argv)
 		case 'p':
 			if (strcmp(optarg, "none") == 0)
 				cb_info.payload = PAYLOAD_NONE;
+			else if (strcmp(optarg, "count") == 0)
+				cb_info.payload = PAYLOAD_COUNT;
 			else if (strcmp(optarg, "crc32c") == 0)
 				cb_info.payload = PAYLOAD_CRC32C;
 			else if (strcmp(optarg, "full") == 0)
@@ -338,6 +349,10 @@ main(int argc, char **argv)
 	status = pcap_loop(pd, -1, print_packet, (u_char *)&cb_info);
 	if (status == PCAP_ERROR)
 		error(EX_DATAERR, "failed reading: %s", pcap_geterr(pd));
+
+	/* No errors. Print the packet count if we were asked for it. */
+	if (cb_info.payload == PAYLOAD_COUNT)
+		printf("packets: %" PRIu64 "\n", cb_info.packet_count);
 	exit(EX_OK);
 }
 
@@ -350,12 +365,10 @@ usage(FILE *f)
 	    program_name);
 	(void)fprintf(f, "  or:  %s -h\n", program_name);
 	(void)fprintf(f, "       (print the detailed help screen)\n");
-	if (f != stdout)
-		exit(EX_USAGE);
 	(void)fprintf(f, "\nOptions specific to %s:\n", program_name);
 	(void)fprintf(f, "  <metadata format>  what metadata to print for the capture file:\n");
-	(void)fprintf(f, "                     'none' (the default) or 'all'\n");
+	(void)fprintf(f, "                     'none' or 'all' (the default)\n");
 	(void)fprintf(f, "  <payload format>   what payload to print for each packet:\n");
-	(void)fprintf(f, "                     'none' (the default), 'crc32c' or 'full'\n");
-	exit(EX_OK);
+	(void)fprintf(f, "                     'none', 'count', 'crc32c' or 'full' (the default)\n");
+	exit(f == stdout ? EX_OK : EX_USAGE);
 }

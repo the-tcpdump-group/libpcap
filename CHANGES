@@ -1,5 +1,11 @@
 DayOfTheWeek, Month DD, YYYY / The Tcpdump Group
   Summary for 1.11.2 libpcap release (so far!)
+    Capture file reading:
+      Don't report an error for pcapng files that have two or more
+       LINKTYPE_RAW IDBs (or two or more IDBs with any other linktype
+       that maps to a DLT_ with a possibly-different numerical value
+       than that of the linktype). (Addresses the issue pointed out in
+       pull request #1766.)
     Building and testing:
       Improve assorted aspects of "make releasetar".
       testprogs: Add a program to test the libpcap savefile reading code.
