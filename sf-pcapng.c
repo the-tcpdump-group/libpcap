@@ -1255,10 +1255,11 @@ pcap_ng_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 			 * XXX - just discard packets from those
 			 * interfaces?
 			 */
-			if (p->linktype != idbp->linktype) {
+			const int idb_linktype = linktype_to_dlt(idbp->linktype);
+			if (p->linktype != idb_linktype) {
 				snprintf(p->errbuf, PCAP_ERRBUF_SIZE,
 				    "an interface has a type %u different from the type of the first interface",
-				    idbp->linktype);
+				    idb_linktype);
 				return (-1);
 			}
 

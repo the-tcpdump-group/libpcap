@@ -37681,6 +37681,15 @@ my @read_accept_tests = (
 		payload => 'crc32c',
 		expect => $usb_linux_bereader,
 	},
+
+	# This tests whether a pcapng file with two LINKTYPE_RAW IDBs
+	# can be read successfully.
+	{
+		name => 'two_dlt_raw_idbs',
+		savefile => 'two-dlt-raw-idbs.pcapng',
+		payload => 'count',
+		expect => 'packets: 2',
+	},
 );
 
 # In read_reject_tests each element defines one reject test using the
@@ -37731,14 +37740,6 @@ my @read_reject_tests = (
 		savefile => 'shb-option-too-long.pcapng',
 		errcode => EX_NOINPUT,
 		errstr => 'Failed opening: block total length in header 32 and trailer 808464432 don\'t match',
-	},
-
-	# This will fail, but, with a fix for #1766, it will succeed.
-	{
-		name => 'two_dlt_raw_idbs',
-		savefile => 'two-dlt-raw-idbs.pcapng',
-		errcode => EX_DATAERR,
-		errstr => 'an interface has a type 101 different from the type of the first interface',
 	},
 );
 
