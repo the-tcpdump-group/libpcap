@@ -25,8 +25,7 @@
 static const char *program_name;
 
 /* Forwards */
-static void PCAP_NORETURN usage_error(void);
-static void usage(FILE *);
+static void PCAP_NORETURN usage(FILE *);
 
 static pcap_t *pd;
 
@@ -260,7 +259,6 @@ main(int argc, char **argv)
 
 		case 'h':
 			usage(stdout);
-			exit(EX_OK);
 			/* NOTREACHED */
 
 		case 'm':
@@ -269,9 +267,7 @@ main(int argc, char **argv)
 			else if (strcmp(optarg, "all") == 0)
 				cb_info.metadata = METADATA_ALL;
 			else {
-				error(EX_USAGE,
-				    "Invalid argument to -m option\n"
-				    "Valid arguments are \"none\" and \"all\"");
+				usage(stderr);
 				/* NOTREACHED */
 			}
 			break;
@@ -284,15 +280,13 @@ main(int argc, char **argv)
 			else if (strcmp(optarg, "full") == 0)
 				cb_info.payload = PAYLOAD_FULL;
 			else {
-				error(EX_USAGE,
-				    "Invalid argument to -p option\n"
-				    "Valid arguments are \"none\", \"crc32c\", and \"full\"");
+				usage(stderr);
 				/* NOTREACHED */
 			}
 			break;
 
 		default:
-			usage_error();
+			usage(stderr);
 			/* NOTREACHED */
 		}
 	}
@@ -300,7 +294,7 @@ main(int argc, char **argv)
 	argc -= optind;
 	argv += optind;
 	if (argc == 0) {
-		usage_error();
+		usage(stderr);
 		/* NOTREACHED */
 	}
 
@@ -348,13 +342,6 @@ main(int argc, char **argv)
 }
 
 static void
-usage_error(void)
-{
-	usage(stderr);
-	exit(EX_USAGE);
-}
-
-static void
 usage(FILE *f)
 {
 	(void)fprintf(f, "%s, with %s\n", program_name,
@@ -365,4 +352,10 @@ usage(FILE *f)
 	(void)fprintf(f, "       (print the detailed help screen)\n");
 	if (f != stdout)
 		exit(EX_USAGE);
+	(void)fprintf(f, "\nOptions specific to %s:\n", program_name);
+	(void)fprintf(f, "  <metadata format>  what metadata to print for the capture file:\n");
+	(void)fprintf(f, "                     'none' (the default) or 'all'\n");
+	(void)fprintf(f, "  <payload format>   what payload to print for each packet:\n");
+	(void)fprintf(f, "                     'none' (the default), 'crc32c' or 'full'\n");
+	exit(EX_OK);
 }
