@@ -37589,8 +37589,7 @@ my @fcode_tests = (
 	},
 );
 
-# read_tests is a source of both accept and reject.  Each list element
-# defines either an accept or a reject test.  The list elements use the
+# In read_accept_tests each element defines one accept test using the
 # following keys:
 #
 # * name (mandatory, string): same as elsewhere
@@ -37602,23 +37601,8 @@ my @fcode_tests = (
 # * payload (optional, string): undef or none if the test shouldn't
 #   show the payload, crc32c if the test should show the payload's
 #   CRC-32C, full if the test should show the payload bytes
-# * expect (mandatory for accept tests, string): one of the following:
-#   * undef (in which case the program validation result is expected to be
-#     negative)
-#   * an empty string (in which case the program validation result is expected
-#     to be positive, but there is no verification of the program dump)
-#   * a non-empty string in the text format of the output of "readtest"
-#     (in which case the program validation result is expected to be positive
-#     and the program dump is expected to be the same as the specified string,
-#     less any indentation and ";" comments)
-#   If not defined (not to be confused with defined to Perl undef), 'dump'
-#   defaults to an empty string if 'program' uses cbpf-savefile encoding and to
-#   the value of 'program' otherwise. XXX FIX THIS
-# * errcode (mandatory for reject tests): expected error code
-# * errstr (mandatory for reject tests, string): a substring that must appear
-#   in standard error from readtest (this verifies that the reason for
-#   rejecting the expression is what the test expects, rather than some
-#   unrelated cause).
+# * expect (mandatory, string): a non-empty string with the expected "readtest"
+#   output
 
 #
 # CRC-32C checksums of packets in the Linux USB captures when read on a
@@ -37658,7 +37642,7 @@ my $usb_linux_bereader = '
  0x482bcf63
 ';
 
-my @read_tests = (
+my @read_accept_tests = (
 	# These test to make sure we produce the right output
 	# for both little-endian and big-endian Linux USB captures
 	# when reading them on both little-endian and big-endian
@@ -37697,7 +37681,20 @@ my @read_tests = (
 		payload => 'crc32c',
 		expect => $usb_linux_bereader,
 	},
+);
 
+# In read_reject_tests each element defines one reject test using the
+# following keys:
+#
+# * name (mandatory, string): same as elsewhere
+# * skip (optional, string): same as elsewhere
+# * savefile (mandatory, string): same as in read_accept_tests
+# * errcode (mandatory, integer): the expected exit status
+# * errstr (mandatory, string): a substring that must appear
+#   in standard error from "readtest" (this verifies that the reason for
+#   rejecting the expression is what the test expects, rather than some
+#   unrelated cause).
+my @read_reject_tests = (
 	# These test to make sure this file reports an error when read.
 	{
 		name => 'pcap_linktype_reserved_field_not_zero',
@@ -38430,13 +38427,11 @@ foreach my $test (@fcode_tests) {
 	};
 }
 
-foreach my $test (@read_tests) {
-	my $descr = 'read validate test';
+foreach my $test (@read_accept_tests) {
+	my $descr = 'read accept test';
 	assert_named $descr, $test;
-	assert_nonempty_strings $descr, $test, 'savefile';
-	my $label = defined ($test->{expect}) ?
-		accept_test_label 'read', $test->{name} :
-		reject_test_label 'read', $test->{name};
+	assert_nonempty_strings $descr, $test, 'savefile', 'expect';
+	my $label = accept_test_label 'read', $test->{name};
 	next if defined $only_one && $only_one ne $label;
 	if (defined $test->{skip} && $test->{skip} ne '') {
 		push @ready_to_run, {
@@ -38446,33 +38441,38 @@ foreach my $test (@read_tests) {
 		};
 		next;
 	}
-	if (defined $test->{expect}) {
-		my $expect = $test->{expect};
-		if (!exists $test->{metadata} && !exists $test->{payload}) {
-			die "Internal error: $descr '$test->{name}' defines 'expect', thus must define either 'metadata' or 'payload'";
-		}
+	push @ready_to_run, {
+		label => $label,
+		func => \&run_read_accept_test,
+		savefile => 'read/' . $test->{savefile},
+		metadata => $test->{metadata},
+		payload => $test->{payload},
+		expected => normalise_expected_output $test->{expect},
+	};
+}
+
+foreach my $test (@read_reject_tests) {
+	my $descr = 'read reject test';
+	validate_generic_reject_test $descr, $test;
+	assert_nonempty_strings $descr, $test, 'savefile';
+	assert_exists $descr, $test, 'errcode';
+	my $label = reject_test_label 'read', $test->{name};
+	next if defined $only_one && $only_one ne $label;
+	if (defined $test->{skip} && $test->{skip} ne '') {
 		push @ready_to_run, {
 			label => $label,
-			func => \&run_read_accept_test,
-			savefile => 'read/' . $test->{savefile},
-			metadata => $test->{metadata},
-			payload => $test->{payload},
-			expected => normalise_expected_output $expect,
+			func => \&run_skip_test,
+			skip => $print_skipped ? $test->{skip} : '',
 		};
-	} else {
-		if (exists $test->{metadata} || exists $test->{payload}) {
-			die "Internal error: $descr '$test->{name}' does not define 'expect', thus must define neither 'metadata' nor 'payload'";
-		}
-		push @ready_to_run, {
-			label => $label,
-			func => \&run_read_reject_test,
-			savefile => 'read/' . $test->{savefile},
-			metadata => $test->{metadata},
-			payload => $test->{payload},
-			errcode => $test->{errcode},
-			errstr => $test->{errstr},
-		};
+		next;
 	}
+	push @ready_to_run, {
+		label => $label,
+		func => \&run_read_reject_test,
+		savefile => 'read/' . $test->{savefile},
+		errcode => $test->{errcode},
+		errstr => $test->{errstr},
+	};
 }
 
 if (! scalar @ready_to_run) {
