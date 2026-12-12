@@ -78,6 +78,7 @@ SRC = @VALGRINDTEST_SRC@ \
 	activatetest.c \
 	can_set_rfmon_test.c \
 	capturetest.c \
+	checkedsize.c \
 	enumeratetest.c \
 	fcodetest.c \
 	filtertest.c \
@@ -120,6 +121,9 @@ can_set_rfmon_test: $(srcdir)/can_set_rfmon_test.c $(srcdir)/test-util.c ../libp
 	    $(srcdir)/can_set_rfmon_test.c \
 	    $(srcdir)/test-util.c \
 	    ../libpcap.a $(LIBS)
+
+checkedsize: $(srcdir)/checkedsize.c $(top_srcdir)/checked-size.h
+	$(CC) $(FULL_CFLAGS) -o $@ $(srcdir)/checkedsize.c $(LDFLAGS)
 
 enumeratetest: $(srcdir)/enumeratetest.c $(srcdir)/test-util.c ../libpcap.a
 	$(CC) $(FULL_CFLAGS) -I. -L. -o $@ $(srcdir)/enumeratetest.c \

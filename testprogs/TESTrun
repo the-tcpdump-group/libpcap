@@ -116,6 +116,7 @@ my $diff_flags;
 my $timeout_bin;
 my $test_timeout;
 my %testprog = (
+	checkedsize => 'CHECKEDSIZE_BIN',
 	filtertest => 'FILTERTEST_BIN',
 	translatetest => 'TRANSLATETEST_BIN',
 	enumeratetest => 'ENUMERATETEST_BIN',
@@ -38057,6 +38058,10 @@ sub run_fcode_apply_test ($) {
 		@args;
 }
 
+sub run_checkedsize_test ($) {
+	return run_generic_accept_test '', $testprog_bin{checkedsize};
+}
+
 sub run_translate_accept_test ($) {
 	my $test = shift;
 	return run_generic_accept_test
@@ -38286,6 +38291,13 @@ foreach my $test (@filter_reject_tests) {
 		optimize => 1,
 		expr => $test->{expr},
 		expected => $test->{errstr},
+	};
+}
+
+if (!defined $only_one || $only_one eq 'checked_size_arithmetic') {
+	push @ready_to_run, {
+		label => 'checked_size_arithmetic',
+		func => \&run_checkedsize_test,
 	};
 }
 

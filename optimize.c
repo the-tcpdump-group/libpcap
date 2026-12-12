@@ -30,7 +30,7 @@
 #include <memory.h>
 #include <setjmp.h>
 #include <string.h>
-#include <limits.h> /* for SIZE_MAX */
+#include <limits.h> /* for UINT_MAX */
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -42,6 +42,7 @@
 #include "diag-control.h"
 #include "no_sanitize.h"
 #include "bpf_opcodes.h"
+#include "checked-size.h"
 
 #ifdef HAVE_OS_PROTO_H
 #include "os-proto.h"
@@ -2560,9 +2561,9 @@ static void
 opt_init(opt_state_t *opt_state, struct icode *ic)
 {
 	bpf_u_int32 *p;
-	int i, n, max_stmts;
-	u_int product;
-	size_t block_memsize, edge_memsize;
+	int i, n;
+	size_t product, block_memsize, edge_memsize, set_memsize;
+	size_t max_stmts, block_stmts, max_values;
 
 	/*
 	 * First, count the blocks, so we can allocate an array to map
@@ -2583,13 +2584,13 @@ opt_init(opt_state_t *opt_state, struct icode *ic)
 	if (opt_state->n_blocks == 0)
 		opt_error(opt_state, "filter has no instructions; please report this as a libpcap issue");
 
-	opt_state->n_edges = 2 * opt_state->n_blocks;
-	if ((opt_state->n_edges / 2) != opt_state->n_blocks) {
+	if (opt_state->n_blocks > UINT_MAX / 2) {
 		/*
 		 * Overflow.
 		 */
 		opt_error(opt_state, "filter is too complex to optimize");
 	}
+	opt_state->n_edges = 2 * opt_state->n_blocks;
 	opt_state->edges = (struct edge **)calloc(opt_state->n_edges, sizeof(*opt_state->edges));
 	if (opt_state->edges == NULL) {
 		opt_error(opt_state, "calloc");
@@ -2611,8 +2612,8 @@ opt_init(opt_state_t *opt_state, struct icode *ic)
 	 * in a u_int; we use it as a u_int number-of-iterations
 	 * value.
 	 */
-	product = opt_state->n_blocks * opt_state->nodewords;
-	if ((product / opt_state->n_blocks) != opt_state->nodewords) {
+	if (!pcapint_size_mul_ok(opt_state->n_blocks, opt_state->nodewords,
+	    &product) || product > UINT_MAX) {
 		/*
 		 * XXX - just punt and don't try to optimize?
 		 * In practice, this is unlikely to happen with
@@ -2625,8 +2626,8 @@ opt_init(opt_state_t *opt_state, struct icode *ic)
 	 * Make sure the total memory required for that doesn't
 	 * overflow.
 	 */
-	block_memsize = (size_t)2 * product * sizeof(*opt_state->space);
-	if ((block_memsize / product) != 2 * sizeof(*opt_state->space)) {
+	if (!pcapint_size_mul_ok(product, 2 * sizeof(*opt_state->space),
+	    &block_memsize)) {
 		opt_error(opt_state, "filter is too complex to optimize");
 	}
 
@@ -2635,8 +2636,8 @@ opt_init(opt_state_t *opt_state, struct icode *ic)
 	 * in a u_int; we use it as a u_int number-of-iterations
 	 * value.
 	 */
-	product = opt_state->n_edges * opt_state->edgewords;
-	if ((product / opt_state->n_edges) != opt_state->edgewords) {
+	if (!pcapint_size_mul_ok(opt_state->n_edges, opt_state->edgewords,
+	    &product) || product > UINT_MAX) {
 		opt_error(opt_state, "filter is too complex to optimize");
 	}
 
@@ -2644,8 +2645,8 @@ opt_init(opt_state_t *opt_state, struct icode *ic)
 	 * Make sure the total memory required for that doesn't
 	 * overflow.
 	 */
-	edge_memsize = (size_t)product * sizeof(*opt_state->space);
-	if (edge_memsize / product != sizeof(*opt_state->space)) {
+	if (!pcapint_size_mul_ok(product, sizeof(*opt_state->space),
+	    &edge_memsize)) {
 		opt_error(opt_state, "filter is too complex to optimize");
 	}
 
@@ -2653,12 +2654,12 @@ opt_init(opt_state_t *opt_state, struct icode *ic)
 	 * Make sure the total memory required for both of them doesn't
 	 * overflow.
 	 */
-	if (block_memsize > SIZE_MAX - edge_memsize) {
+	if (!pcapint_size_add_ok(block_memsize, edge_memsize, &set_memsize)) {
 		opt_error(opt_state, "filter is too complex to optimize");
 	}
 
 	/* XXX */
-	opt_state->space = (bpf_u_int32 *)malloc(block_memsize + edge_memsize);
+	opt_state->space = (bpf_u_int32 *)malloc(set_memsize);
 	if (opt_state->space == NULL) {
 		opt_error(opt_state, "malloc");
 	}
@@ -2689,14 +2690,24 @@ opt_init(opt_state_t *opt_state, struct icode *ic)
 		b->ef.pred = b;
 	}
 	max_stmts = 0;
-	for (i = 0; i < n; ++i)
-		max_stmts += slength(opt_state->blocks[i]->stmts) + 1;
+	for (i = 0; i < n; ++i) {
+		if (!pcapint_size_add_ok(slength(opt_state->blocks[i]->stmts),
+		    1, &block_stmts) ||
+		    !pcapint_size_add_ok(max_stmts, block_stmts, &max_stmts)) {
+			opt_error(opt_state, "filter is too complex to optimize");
+		}
+	}
 	/*
 	 * We allocate at most 3 value numbers per statement,
 	 * so this is an upper bound on the number of valnodes
-	 * we'll need.
+	 * we'll need.  Value numbers must fit both struct valnode's
+	 * int member and opt_state->maxval.
 	 */
-	opt_state->maxval = 3 * max_stmts;
+	if (!pcapint_size_mul_ok(max_stmts, 3, &max_values) ||
+	    max_values > INT_MAX || max_values > UINT32_MAX) {
+		opt_error(opt_state, "filter is too complex to optimize");
+	}
+	opt_state->maxval = (bpf_u_int32)max_values;
 	opt_state->vmap = (struct vmapinfo *)calloc(opt_state->maxval, sizeof(*opt_state->vmap));
 	if (opt_state->vmap == NULL) {
 		opt_error(opt_state, "calloc");

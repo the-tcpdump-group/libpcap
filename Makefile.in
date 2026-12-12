@@ -122,6 +122,7 @@ PUBHDR = \
 
 HDR = $(PUBHDR) \
 	bpf_opcodes.h \
+	checked-size.h \
 	diag-control.h \
 	ethertype.h \
 	extract.h \
@@ -361,6 +362,7 @@ EXTRA_DIST = \
 	testprogs/activatetest.c \
 	testprogs/can_set_rfmon_test.c \
 	testprogs/capturetest.c \
+	testprogs/checkedsize.c \
 	testprogs/enumeratetest.c \
 	testprogs/fcodetest.c \
 	testprogs/filtertest.c \
