@@ -19,6 +19,7 @@ bpf_image.c
 bpf_opcodes.h
 charconv.c
 charconv.h
+checked-size.h
 chmod_bpf
 cmake
 cmake/Modules
@@ -253,6 +254,7 @@ testprogs/TESTst.pm
 testprogs/activatetest.c
 testprogs/can_set_rfmon_test.c
 testprogs/capturetest.c
+testprogs/checkedsize.c
 testprogs/enumeratetest.c
 testprogs/fcodetest.c
 testprogs/filtertest.c
