@@ -232,9 +232,6 @@ print_packet(u_char *user, const struct pcap_pkthdr *h, const u_char *p)
  *
  * Future possibilities:
  *
- *  print only the packet metadata by default, and print the data
- *  with -v;
- *
  *  have an option to request microsecond or nanosecond time stamps;
  *
  *  if we add APIs to fully support pcapng, an option to request
