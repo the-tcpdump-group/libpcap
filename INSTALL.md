@@ -175,6 +175,7 @@ You can get around this by installing GCC.
 	testprogs/TESTmp.pm - TESTrun helper file
 	testprogs/TESTmt.pm - TESTrun helper file
 	testprogs/TESTst.pm - TESTrun helper file
+	testprogs/dumpopentest.c    - test program for dump open routines
 	testprogs/enumeratetest.c   - test program for various enumerations
 	testprogs/fcodetest.c       - test program for filter programs
 	testprogs/filtertest.c      - test program for filter expressions
