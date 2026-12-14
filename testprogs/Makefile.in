@@ -216,6 +216,9 @@ install:
 
 uninstall:
 
+extags: $(TAGFILES)
+	ctags --append -f ../tags --tag-relative=yes $(TAGFILES)
+
 tags: $(TAGFILES)
 	ctags -wtd $(TAGFILES)
 

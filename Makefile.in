@@ -771,6 +771,8 @@ check: testprogs
 
 extags: $(TAGFILES)
 	ctags $(TAGFILES)
+	(cd rpcapd; $(MAKE) extags)
+	(cd testprogs; $(MAKE) extags)
 
 tags: $(TAGFILES)
 	ctags -wtd $(TAGFILES)
