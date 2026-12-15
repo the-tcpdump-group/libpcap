@@ -2567,7 +2567,7 @@ pcap_activate_bpf(pcap_t *p)
 			bpf_to.tv_usec = (p->opt.timeout * 1000) % 1000000;
 			if (ioctl(p->fd, BIOCSRTIMEOUT, (caddr_t)&bpf_to) < 0) {
 				pcapint_fmt_errmsg_for_errno(p->errbuf,
-				    errno, PCAP_ERRBUF_SIZE, "BIOCSRTIMEOUT");
+				    PCAP_ERRBUF_SIZE, errno, "BIOCSRTIMEOUT");
 				status = PCAP_ERROR;
 				goto bad;
 			}
@@ -2577,7 +2577,7 @@ pcap_activate_bpf(pcap_t *p)
 			to.tv_usec = (p->opt.timeout * 1000) % 1000000;
 			if (ioctl(p->fd, BIOCSRTIMEOUT, (caddr_t)&to) < 0) {
 				pcapint_fmt_errmsg_for_errno(p->errbuf,
-				    errno, PCAP_ERRBUF_SIZE, "BIOCSRTIMEOUT");
+				    PCAP_ERRBUF_SIZE, errno, "BIOCSRTIMEOUT");
 				status = PCAP_ERROR;
 				goto bad;
 			}

@@ -287,7 +287,7 @@ bt_activate(pcap_t* handle)
 		    &handle->opt.buffer_size,
 		    sizeof(handle->opt.buffer_size)) == -1) {
 			pcapint_fmt_errmsg_for_errno(handle->errbuf,
-			    errno, PCAP_ERRBUF_SIZE, "SO_RCVBUF");
+			    PCAP_ERRBUF_SIZE, errno, "SO_RCVBUF");
 			goto close_fail;
 		}
 	}
