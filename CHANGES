@@ -17,6 +17,7 @@ DayOfTheWeek, Month DD, YYYY / The Tcpdump Group
         errors when read.
       tests: add tests for the Linux USB capture byte-swapping.
       CI: remove WinPcap and Visual Studio 2017 builds for Windows.
+      Makefile: Detect a "cd" failure in subshells.
 
 Tuesday, November 24, 2026 / The Tcpdump Group
   Summary for 1.11.1 libpcap release
