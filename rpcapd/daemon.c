@@ -1990,7 +1990,7 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 	// to enforce encryption, as SSL is not supported yet with UDP:
 	if (uses_ssl && (startcapreq.flags & RPCAP_STARTCAPREQ_FLAG_DGRAM))
 	{
-		snprintf(errbuf, PCAP_ERRBUF_SIZE,
+		snprintf(errmsgbuf, PCAP_ERRBUF_SIZE,
 		    "SSL not supported with UDP forward of remote packets");
 		goto error;
 	}
@@ -2190,10 +2190,10 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 
 		if (socktemp == INVALID_SOCKET)
 		{
-			sock_geterrmsg(errbuf, PCAP_ERRBUF_SIZE,
+			sock_geterrmsg(errmsgbuf, PCAP_ERRBUF_SIZE,
 			   "accept() failed");
 			rpcapd_log(LOGPRIO_ERROR, "Accept of data connection failed: %s",
-			    errbuf);
+			    errmsgbuf);
 			goto error;
 		}
 
@@ -2209,10 +2209,10 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 		/* In both active or passive cases, wait for the client to initiate the
 		 * TLS handshake. Yes during that time the control socket will not be
 		 * served, but the same was true from the above call to accept(). */
-		ssl = ssl_promotion(1, session->sockdata, errbuf, PCAP_ERRBUF_SIZE);
+		ssl = ssl_promotion(1, session->sockdata, errmsgbuf, PCAP_ERRBUF_SIZE);
 		if (! ssl)
 		{
-			rpcapd_log(LOGPRIO_ERROR, "TLS handshake failed: %s", errbuf);
+			rpcapd_log(LOGPRIO_ERROR, "TLS handshake failed: %s", errmsgbuf);
 			goto error;
 		}
 #endif
@@ -2225,7 +2225,7 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 	    (void *) session, 0, NULL);
 	if (session->thread == 0)
 	{
-		snprintf(errbuf, PCAP_ERRBUF_SIZE, "Error creating the data thread");
+		snprintf(errmsgbuf, PCAP_ERRBUF_SIZE, "Error creating the data thread");
 		goto error;
 	}
 #else
@@ -2233,7 +2233,7 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 	    (void *) session);
 	if (ret != 0)
 	{
-		pcapint_fmt_errmsg_for_errno(errbuf, PCAP_ERRBUF_SIZE,
+		pcapint_fmt_errmsg_for_errno(errmsgbuf, PCAP_ERRBUF_SIZE,
 		    ret, "Error creating the data thread");
 		goto error;
 	}
@@ -2838,7 +2838,7 @@ static void noop_handler(int sign _U_)
 static void
 daemon_seraddr(struct sockaddr_storage *sockaddrin, struct rpcap_sockaddr *sockaddrout)
 {
-	memset(sockaddrout, 0, sizeof(struct sockaddr_storage));
+	memset(sockaddrout, 0, sizeof(*sockaddrout));
 
 	// There can be the case in which the sockaddrin is not available
 	if (sockaddrin == NULL) return;
