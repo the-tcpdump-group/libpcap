@@ -2,6 +2,8 @@ DayOfTheWeek, Month DD, YYYY / The Tcpdump Group
   Summary for 1.11.2 libpcap release (so far!)
     Source code:
       Fix argument places for three calls to pcapint_fmt_errmsg_for_errno.
+      pcap_sendpacket() now returns PCAP_ERROR_NOT_ACTIVATED for unactivated
+        handle.
     Capture file reading:
       Don't report an error for pcapng files that have two or more
        LINKTYPE_RAW IDBs (or two or more IDBs with any other linktype
