@@ -4302,8 +4302,9 @@ pcapint_cleanup_live_common(pcap_t *p)
 }
 
 /*
- * API compatible with WinPcap's "send a packet" routine - returns -1
- * on error, 0 otherwise.
+ * API compatible with WinPcap's "send a packet" routine - returns
+ * PCAP_ERROR_NOT_ACTIVATED if the pcap_t isn't activated, PCAP_ERROR
+ * for other errors, 0 otherwise.
  *
  * XXX - what if we get a short write?
  */
