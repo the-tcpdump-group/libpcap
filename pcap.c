@@ -4317,8 +4317,9 @@ pcap_sendpacket(pcap_t *p, const u_char *buf, int size)
 		return (PCAP_ERROR);
 	}
 
-	if (p->inject_op(p, buf, size) == -1)
-		return (-1);
+	int ret = p->inject_op(p, buf, size);
+	if (ret < 0)
+		return (ret);
 	return (0);
 }
 
