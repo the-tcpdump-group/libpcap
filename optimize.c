@@ -2560,9 +2560,10 @@ static void
 opt_init(opt_state_t *opt_state, struct icode *ic)
 {
 	bpf_u_int32 *p;
-	int i, n, max_stmts;
+	int i, n;
+	u_int max_stmts;
 	u_int product;
-	size_t block_memsize, edge_memsize;
+	size_t block_memsize, edge_memsize, val_memsize;
 
 	/*
 	 * First, count the blocks, so we can allocate an array to map
@@ -2570,7 +2571,9 @@ opt_init(opt_state_t *opt_state, struct icode *ic)
 	 */
 	unMarkAll(ic);
 	n = count_blocks(ic, ic->root);
-	opt_state->blocks = (struct block **)calloc(n, sizeof(*opt_state->blocks));
+	if (n <= 0)
+		opt_error(opt_state, "filter has no instructions; please report this as a libpcap issue");
+	opt_state->blocks = (struct block **)calloc((size_t)n, sizeof(*opt_state->blocks));
 	if (opt_state->blocks == NULL)
 		opt_error(opt_state, "calloc");
 	unMarkAll(ic);
@@ -2689,14 +2692,34 @@ opt_init(opt_state_t *opt_state, struct icode *ic)
 		b->ef.pred = b;
 	}
 	max_stmts = 0;
-	for (i = 0; i < n; ++i)
-		max_stmts += slength(opt_state->blocks[i]->stmts) + 1;
+	for (i = 0; i < n; ++i) {
+		u_int block_stmts = slength(opt_state->blocks[i]->stmts);
+		if (block_stmts > UINT32_MAX - 1 ||
+		    block_stmts + 1 > UINT32_MAX - max_stmts) {
+			opt_error(opt_state, "filter is too complex to optimize");
+		}
+		max_stmts += block_stmts + 1;
+	}
 	/*
 	 * We allocate at most 3 value numbers per statement,
 	 * so this is an upper bound on the number of valnodes
-	 * we'll need.
+	 * we'll need.  Check both 32-bit maxval and size_t
+	 * byte-size bounds before allocating.
 	 */
+	if (max_stmts > UINT32_MAX / 3) {
+		opt_error(opt_state, "filter is too complex to optimize");
+	}
 	opt_state->maxval = 3 * max_stmts;
+	if (opt_state->maxval != 0) {
+		val_memsize = (size_t)opt_state->maxval * sizeof(*opt_state->vmap);
+		if (val_memsize / sizeof(*opt_state->vmap) != opt_state->maxval) {
+			opt_error(opt_state, "filter is too complex to optimize");
+		}
+		val_memsize = (size_t)opt_state->maxval * sizeof(*opt_state->vnode_base);
+		if (val_memsize / sizeof(*opt_state->vnode_base) != opt_state->maxval) {
+			opt_error(opt_state, "filter is too complex to optimize");
+		}
+	}
 	opt_state->vmap = (struct vmapinfo *)calloc(opt_state->maxval, sizeof(*opt_state->vmap));
 	if (opt_state->vmap == NULL) {
 		opt_error(opt_state, "calloc");
@@ -2990,20 +3013,25 @@ pcapint_install_bpf_program(pcap_t *p, struct bpf_program *fp)
 			"BPF program is not valid");
 		return (-1);
 	}
+	prog_size = sizeof(*fp->bf_insns) * (size_t)fp->bf_len;
+	if (prog_size / sizeof(*fp->bf_insns) != (size_t)fp->bf_len) {
+		snprintf(p->errbuf, sizeof(p->errbuf),
+			"BPF program is too large");
+		return (-1);
+	}
 
 	/*
 	 * Free up any already installed program.
 	 */
 	pcap_freecode(&p->fcode);
 
-	prog_size = sizeof(*fp->bf_insns) * fp->bf_len;
-	p->fcode.bf_len = fp->bf_len;
 	p->fcode.bf_insns = (struct bpf_insn *)malloc(prog_size);
 	if (p->fcode.bf_insns == NULL) {
 		pcapint_fmt_errmsg_for_errno(p->errbuf, sizeof(p->errbuf),
 		    errno, "malloc");
 		return (-1);
 	}
+	p->fcode.bf_len = fp->bf_len;
 	memcpy(p->fcode.bf_insns, fp->bf_insns, prog_size);
 	return (0);
 }
