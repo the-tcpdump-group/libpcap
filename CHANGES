@@ -14,6 +14,7 @@ DayOfTheWeek, Month DD, YYYY / The Tcpdump Group
       tests: use the read test program for tests to make sure files get
         errors when read.
       tests: add tests for the Linux USB capture byte-swapping.
+      CI: remove WinPcap and Visual Studio 2017 builds for Windows.
 
 Tuesday, November 24, 2026 / The Tcpdump Group
   Summary for 1.11.1 libpcap release
