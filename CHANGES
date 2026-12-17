@@ -8,12 +8,20 @@ DayOfTheWeek, Month DD, YYYY / The Tcpdump Group
        that maps to a DLT_ with a possibly-different numerical value
        than that of the linktype). (Addresses the issue pointed out in
        pull request #1766.)
+    Capture file writing:
+      Clean up the implementation of pcap_dump_*open() routines.
+        (Issue #1781)
     Building and testing:
       Improve assorted aspects of "make releasetar".
       testprogs: Add a program to test the libpcap savefile reading code.
       tests: use the read test program for tests to make sure files get
         errors when read.
       tests: add tests for the Linux USB capture byte-swapping.
+    Documentation:
+      Document that pcap_dump_fopen() never closes the FILE * handed to
+        it. (Issue #1781)
+      Make some other improvements to the description of
+        pcap_dump_fopen() and pcap_dump_open_append().
 
 Tuesday, November 24, 2026 / The Tcpdump Group
   Summary for 1.11.1 libpcap release
