@@ -782,6 +782,7 @@ pcap_ng_check_header(const uint8_t *magic, FILE *fp, u_int precision,
 	bpf_u_int32 byte_order_magic;
 	struct block_header *bhdrp;
 	struct section_header_block *shbp;
+	bpf_u_int32 trailer_length;
 	pcap_t *p;
 	int swapped = 0;
 	struct pcap_ng_sf *ps;
@@ -881,6 +882,18 @@ pcap_ng_check_header(const uint8_t *magic, FILE *fp, u_int precision,
 	}
 
 	/*
+	 * Is the block total length a multiple of 4, as read_block()
+	 * requires for every subsequent block?
+	 */
+	if ((total_length % 4) != 0) {
+		snprintf(errbuf, PCAP_ERRBUF_SIZE,
+		    "block in pcapng dump file has a length of %u that is not a multiple of 4",
+		    total_length);
+		*err = 1;
+		return (NULL);
+	}
+
+	/*
 	 * OK, this is a good pcapng file.
 	 * Allocate a pcap_t for it.
 	 */
@@ -958,6 +971,23 @@ pcap_ng_check_header(const uint8_t *magic, FILE *fp, u_int precision,
 	    total_length - (sizeof(magic_int) + sizeof(total_length) + sizeof(byte_order_magic)),
 	    1, errbuf) == -1)
 		goto fail;
+
+	/*
+	 * Is the total length from the trailer the same as the total
+	 * length from the header, as read_block() requires for every
+	 * subsequent block?
+	 */
+	memcpy(&trailer_length,
+	    p->buffer + total_length - sizeof(trailer_length),
+	    sizeof(trailer_length));
+	if (p->swapped)
+		trailer_length = PCAP_BSWAP_32(trailer_length);
+	if (total_length != trailer_length) {
+		snprintf(errbuf, PCAP_ERRBUF_SIZE,
+		    "block total length in header %u and trailer %u don't match",
+		    total_length, trailer_length);
+		goto fail;
+	}
 
 	if (p->swapped) {
 		/*

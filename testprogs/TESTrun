@@ -37741,6 +37741,18 @@ my @read_reject_tests = (
 		errcode => EX_NOINPUT,
 		errstr => 'Failed opening: block total length in header 32 and trailer 808464432 don\'t match',
 	},
+	{
+		name => 'pcapng_shb_length_not_multiple_of_4',
+		savefile => 'pcapng-shb-length-not-multiple-of-4.pcapng',
+		errcode => EX_NOINPUT,
+		errstr => 'Failed opening: block in pcapng dump file has a length of 29 that is not a multiple of 4',
+	},
+	{
+		name => 'pcapng_shb_trailer_mismatch',
+		savefile => 'pcapng-shb-trailer-mismatch.pcapng',
+		errcode => EX_NOINPUT,
+		errstr => 'Failed opening: block total length in header 28 and trailer 9999 don\'t match',
+	},
 );
 
 sub accept_test_label (@) {
