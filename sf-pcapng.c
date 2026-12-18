@@ -26,6 +26,7 @@
 #include <pcap/pcap-inttypes.h>
 
 #include <errno.h>
+#include <limits.h> /* for SIZE_MAX and UINT32_MAX */
 #include <memory.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -598,6 +599,11 @@ add_interface(pcap_t *p, struct interface_description_block *idbp,
 	/*
 	 * Count this interface.
 	 */
+	if (ps->ifcount == UINT32_MAX) {
+		snprintf(errbuf, PCAP_ERRBUF_SIZE,
+		    "more than %u interfaces in the file", UINT32_MAX);
+		return (0);
+	}
 	new_ifcount = ps->ifcount + 1;
 
 	/*
@@ -636,13 +642,15 @@ add_interface(pcap_t *p, struct interface_description_block *idbp,
 			new_ifaces_size = 1;
 			new_ifaces = malloc(sizeof (struct pcap_ng_if));
 		} else {
+			size_t alloc_size;
+
 			/*
 			 * It's not currently empty; double its size.
 			 * (Perhaps overkill once we have a lot of interfaces.)
 			 *
 			 * Check for overflow if we double it.
 			 */
-			if (ps->ifaces_size * 2 < ps->ifaces_size) {
+			if (ps->ifaces_size > UINT32_MAX / 2) {
 				/*
 				 * The maximum number of interfaces before
 				 * ps->ifaces_size overflows is the largest
@@ -656,36 +664,27 @@ add_interface(pcap_t *p, struct interface_description_block *idbp,
 			}
 
 			/*
-			 * ps->ifaces_size * 2 doesn't overflow, so it's
-			 * safe to multiply.
+			 * ps->ifaces_size <= UINT32_MAX / 2, so doubling it
+			 * cannot overflow.
 			 */
 			new_ifaces_size = ps->ifaces_size * 2;
 
 			/*
-			 * Now make sure that's not so big that it overflows
-			 * if we multiply by sizeof (struct pcap_ng_if).
-			 *
-			 * That can happen on 32-bit platforms, with a 32-bit
-			 * size_t; it shouldn't happen on 64-bit platforms,
-			 * with a 64-bit size_t, as new_ifaces_size is
-			 * 32 bits.
+			 * Now make sure that multiplying by sizeof (struct pcap_ng_if)
+			 * does not overflow size_t.  Check via post-multiplication
+			 * division rather than wrapped-product `< new_ifaces_size`
+			 * (which fails on 32-bit size_t targets when e.g.
+			 * 0x08000000 * 40 wraps to 0x40000000 >= 0x08000000) or
+			 * `> SIZE_MAX / N` (which triggers GCC -Wtype-limits on 64-bit).
 			 */
-			if (new_ifaces_size * sizeof (struct pcap_ng_if) < new_ifaces_size) {
-				/*
-				 * As this fails only with 32-bit size_t,
-				 * the multiplication was 32x32->32, and
-				 * the largest 32-bit value that can safely
-				 * be multiplied by sizeof (struct pcap_ng_if)
-				 * without overflow is the largest 32-bit
-				 * (unsigned) value divided by
-				 * sizeof (struct pcap_ng_if).
-				 */
+			alloc_size = (size_t)new_ifaces_size * sizeof (struct pcap_ng_if);
+			if (alloc_size / sizeof (struct pcap_ng_if) != new_ifaces_size) {
 				snprintf(errbuf, PCAP_ERRBUF_SIZE,
-				    "more than %u interfaces in the file",
-				    0xFFFFFFFFU / ((u_int)sizeof (struct pcap_ng_if)));
+				    "more than %zu interfaces in the file",
+				    SIZE_MAX / sizeof (struct pcap_ng_if));
 				return (0);
 			}
-			new_ifaces = realloc(ps->ifaces, new_ifaces_size * sizeof (struct pcap_ng_if));
+			new_ifaces = realloc(ps->ifaces, alloc_size);
 		}
 		if (new_ifaces == NULL) {
 			/*
