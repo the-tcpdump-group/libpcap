@@ -357,7 +357,7 @@ pcap_conf_bufmod(pcap_t *p, int snaplen)
 		/* Set up the bufmod timeout. */
 		if (p->opt.timeout != 0) {
 			to.tv_sec = p->opt.timeout / 1000;
-			to.tv_usec = (p->opt.timeout * 1000) % 1000000;
+			to.tv_usec = (p->opt.timeout % 1000) * 1000;
 			if (strioctl(p->fd, SBIOCSTIME, sizeof(to), (char *)&to) != 0) {
 				pcap_stream_err("SBIOCSTIME", errno, p->errbuf);
 				return (-1);
