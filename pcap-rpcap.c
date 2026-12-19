@@ -547,6 +547,7 @@ static int pcap_read_nocb_remote(pcap_t *p, struct pcap_pkthdr *pkt_header, u_ch
 	else
 	{
 		int status;
+		uint32_t plen;
 
 		// Receive a complete rpcap general header from the network.
 		if ((size_t)p->cc < sizeof(struct rpcap_header))
@@ -568,18 +569,24 @@ static int pcap_read_nocb_remote(pcap_t *p, struct pcap_pkthdr *pkt_header, u_ch
 				return 0;
 			}
 		}
-		gen_header->plen = ntohl(gen_header->plen);
+		/*
+		 * Keep gen_header->plen in network byte order in p->buffer until
+		 * the entire payload has been received; otherwise an interrupted
+		 * payload read (status == -3) would cause a subsequent call to
+		 * byte-swap gen_header->plen a second time.
+		 */
+		plen = ntohl(gen_header->plen);
 
 		/*
 		 * Validate the rpcap general payload length declared in the
 		 * rpcap general header.  Use subtraction to avoid an integer
 		 * overflow:
 		 *
-		 * 0 <= gen_header->plen <= UINT32_MAX
+		 * 0 <= plen <= UINT32_MAX
 		 * sizeof(struct rpcap_header) < p->bufsize
 		 * p->bufsize is significantly less than UINT32_MAX
 		 */
-		if (gen_header->plen > p->bufsize - sizeof(struct rpcap_header))
+		if (plen > p->bufsize - sizeof(struct rpcap_header))
 		{
 			/*
 			 * This is bigger than the largest
@@ -593,10 +600,10 @@ static int pcap_read_nocb_remote(pcap_t *p, struct pcap_pkthdr *pkt_header, u_ch
 		/*
 		 * Receive the declared rpcap general payload from the network.
 		 *
-		 * p->cc == sizeof(struct rpcap_header)
-		 * p->bp == p->buffer + sizeof(struct rpcap_header)
+		 * p->cc >= sizeof(struct rpcap_header)
+		 * p->bp == p->buffer + p->cc
 		 */
-		status = rpcap_read_packet_msg(pr, p, sizeof(struct rpcap_header) + gen_header->plen);
+		status = rpcap_read_packet_msg(pr, p, sizeof(struct rpcap_header) + plen);
 		if (status == -1)
 		{
 			/* Network error. */
@@ -609,10 +616,11 @@ static int pcap_read_nocb_remote(pcap_t *p, struct pcap_pkthdr *pkt_header, u_ch
 		}
 
 		/*
-		 * We have the entire message; reset the buffer pointer
-		 * and count, as the next read should start a new
-		 * message.
+		 * We have the entire message; convert gen_header->plen to host
+		 * byte order now and reset the buffer pointer and count, as the
+		 * next read should start a new message.
 		 */
+		gen_header->plen = plen;
 		p->bp = p->buffer;
 		p->cc = 0;
 	}
