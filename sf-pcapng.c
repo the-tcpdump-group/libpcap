@@ -275,15 +275,53 @@ read_bytes(FILE *fp, void *buf, size_t bytes_to_read, int fail_on_eof,
 	return (1);
 }
 
+static void *
+get_from_block_data(struct block_cursor *cursor, size_t chunk_size,
+    char *errbuf)
+{
+	void *data;
+
+	if (cursor->data_remaining < chunk_size) {
+		snprintf(errbuf, PCAP_ERRBUF_SIZE,
+		    "block of type %u in pcapng dump file is too short",
+		    cursor->block_type);
+		return (NULL);
+	}
+
+	data = cursor->data;
+	cursor->data += chunk_size;
+	cursor->data_remaining -= chunk_size;
+	return (data);
+}
+
+static bool
+copy_from_block_data(struct block_cursor *cursor, void *dest, size_t size,
+    char *errbuf)
+{
+	const void *src = get_from_block_data(cursor, size, errbuf);
+
+	if (src == NULL)
+		return (false);
+	memcpy(dest, src, size);
+	return (true);
+}
+
+static int
+read_block_remainder(FILE *fp, struct block_cursor *cursor, size_t prefix_size,
+    char *errbuf)
+{
+	if (get_from_block_data(cursor, prefix_size, errbuf) == NULL)
+		return (-1);
+	return (read_bytes(fp, cursor->data, cursor->data_remaining, 1, errbuf));
+}
+
 static int
 read_block(FILE *fp, pcap_t *p, struct block_cursor *cursor, char *errbuf)
 {
 	struct pcap_ng_sf *ps;
 	int status;
 	struct block_header bhdr;
-	struct block_trailer *btrlr;
-	u_char *bdata;
-	size_t data_remaining;
+	struct block_trailer btrlr;
 
 	ps = p->priv;
 
@@ -339,84 +377,41 @@ read_block(FILE *fp, pcap_t *p, struct block_cursor *cursor, char *errbuf)
 			return (-1);
 	}
 
-	/*
-	 * Copy the stuff we've read to the buffer, and read the rest
-	 * of the block.
-	 */
-	memcpy(p->buffer, &bhdr, sizeof(bhdr));
-	bdata = p->buffer + sizeof(bhdr);
-	data_remaining = bhdr.total_length - sizeof(bhdr);
-	if (read_bytes(fp, bdata, data_remaining, 1, errbuf) == -1)
+	cursor->data = p->buffer;
+	cursor->data_remaining = bhdr.total_length;
+	cursor->block_type = bhdr.block_type;
+	if (read_block_remainder(fp, cursor, sizeof(bhdr), errbuf) == -1)
 		return (-1);
 
-	/*
-	 * Get the block size from the trailer.
-	 */
-	btrlr = (struct block_trailer *)(bdata + data_remaining - sizeof (struct block_trailer));
+	/* The minimum block length leaves room for the trailer. */
+	cursor->data_remaining -= sizeof(btrlr);
+	memcpy(&btrlr, cursor->data + cursor->data_remaining, sizeof(btrlr));
 	if (p->swapped)
-		btrlr->total_length = PCAP_BSWAP_32(btrlr->total_length);
+		btrlr.total_length = PCAP_BSWAP_32(btrlr.total_length);
 
 	/*
 	 * Is the total length from the trailer the same as the total
 	 * length from the header?
 	 */
-	if (bhdr.total_length != btrlr->total_length) {
+	if (bhdr.total_length != btrlr.total_length) {
 		/*
 		 * No.
 		 */
 		snprintf(errbuf, PCAP_ERRBUF_SIZE,
 		    "block total length in header %u and trailer %u don't match",
-		    bhdr.total_length, btrlr->total_length);
+		    bhdr.total_length, btrlr.total_length);
 		return (-1);
 	}
 
-	/*
-	 * Initialize the cursor.
-	 */
-	cursor->data = bdata;
-	cursor->data_remaining = data_remaining - sizeof(struct block_trailer);
-	cursor->block_type = bhdr.block_type;
 	return (1);
 }
 
-static void *
-get_from_block_data(struct block_cursor *cursor, size_t chunk_size,
-    char *errbuf)
+static bool
+get_opthdr_from_block_data(pcap_t *p, struct block_cursor *cursor,
+    struct option_header *opthdr, char *errbuf)
 {
-	void *data;
-
-	/*
-	 * Make sure we have the specified amount of data remaining in
-	 * the block data.
-	 */
-	if (cursor->data_remaining < chunk_size) {
-		snprintf(errbuf, PCAP_ERRBUF_SIZE,
-		    "block of type %u in pcapng dump file is too short",
-		    cursor->block_type);
-		return (NULL);
-	}
-
-	/*
-	 * Return the current pointer, and skip past the chunk.
-	 */
-	data = cursor->data;
-	cursor->data += chunk_size;
-	cursor->data_remaining -= chunk_size;
-	return (data);
-}
-
-static struct option_header *
-get_opthdr_from_block_data(pcap_t *p, struct block_cursor *cursor, char *errbuf)
-{
-	struct option_header *opthdr;
-
-	opthdr = get_from_block_data(cursor, sizeof(*opthdr), errbuf);
-	if (opthdr == NULL) {
-		/*
-		 * Option header is cut short.
-		 */
-		return (NULL);
-	}
+	if (!copy_from_block_data(cursor, opthdr, sizeof(*opthdr), errbuf))
+		return (false);
 
 	/*
 	 * Byte-swap it if necessary.
@@ -426,37 +421,42 @@ get_opthdr_from_block_data(pcap_t *p, struct block_cursor *cursor, char *errbuf)
 		opthdr->option_length = PCAP_BSWAP_16(opthdr->option_length);
 	}
 
-	return (opthdr);
+	return (true);
 }
 
-static void *
+static const void *
 get_optvalue_from_block_data(struct block_cursor *cursor,
-    struct option_header *opthdr, char *errbuf)
+    const struct option_header *opthdr, char *errbuf)
 {
 	size_t padded_option_len;
-	void *optvalue;
 
 	/* Pad option length to 4-byte boundary */
 	padded_option_len = opthdr->option_length;
 	padded_option_len = ((padded_option_len + 3)/4)*4;
 
-	optvalue = get_from_block_data(cursor, padded_option_len, errbuf);
-	if (optvalue == NULL) {
-		/*
-		 * Option value is cut short.
-		 */
-		return (NULL);
-	}
+	return (get_from_block_data(cursor, padded_option_len, errbuf));
+}
 
-	return (optvalue);
+static bool
+get_idb_from_block_data(pcap_t *p, struct block_cursor *cursor,
+    struct interface_description_block *idb, char *errbuf)
+{
+	if (!copy_from_block_data(cursor, idb, sizeof(*idb), errbuf))
+		return (false);
+
+	if (p->swapped) {
+		idb->linktype = PCAP_BSWAP_16(idb->linktype);
+		idb->snaplen = PCAP_BSWAP_32(idb->snaplen);
+	}
+	return (true);
 }
 
 static int
 process_idb_options(pcap_t *p, struct block_cursor *cursor, uint64_t *tsresol,
     int64_t *tsoffset, int *is_binary, char *errbuf)
 {
-	struct option_header *opthdr;
-	void *optvalue;
+	struct option_header opthdr;
+	const void *optvalue;
 	int saw_tsresol, saw_tsoffset;
 	uint8_t tsresol_opt;
 	u_int i;
@@ -467,8 +467,7 @@ process_idb_options(pcap_t *p, struct block_cursor *cursor, uint64_t *tsresol,
 		/*
 		 * Get the option header.
 		 */
-		opthdr = get_opthdr_from_block_data(p, cursor, errbuf);
-		if (opthdr == NULL) {
+		if (!get_opthdr_from_block_data(p, cursor, &opthdr, errbuf)) {
 			/*
 			 * Option header is cut short.
 			 */
@@ -478,7 +477,7 @@ process_idb_options(pcap_t *p, struct block_cursor *cursor, uint64_t *tsresol,
 		/*
 		 * Get option value.
 		 */
-		optvalue = get_optvalue_from_block_data(cursor, opthdr,
+		optvalue = get_optvalue_from_block_data(cursor, &opthdr,
 		    errbuf);
 		if (optvalue == NULL) {
 			/*
@@ -487,22 +486,22 @@ process_idb_options(pcap_t *p, struct block_cursor *cursor, uint64_t *tsresol,
 			return (-1);
 		}
 
-		switch (opthdr->option_code) {
+		switch (opthdr.option_code) {
 
 		case OPT_ENDOFOPT:
-			if (opthdr->option_length != 0) {
+			if (opthdr.option_length != 0) {
 				snprintf(errbuf, PCAP_ERRBUF_SIZE,
 				    "Interface Description Block has opt_endofopt option with length %u != 0",
-				    opthdr->option_length);
+				    opthdr.option_length);
 				return (-1);
 			}
 			goto done;
 
 		case IF_TSRESOL:
-			if (opthdr->option_length != 1) {
+			if (opthdr.option_length != 1) {
 				snprintf(errbuf, PCAP_ERRBUF_SIZE,
 				    "Interface Description Block has if_tsresol option with length %u != 1",
-				    opthdr->option_length);
+				    opthdr.option_length);
 				return (-1);
 			}
 			if (saw_tsresol) {
@@ -556,10 +555,10 @@ process_idb_options(pcap_t *p, struct block_cursor *cursor, uint64_t *tsresol,
 			break;
 
 		case IF_TSOFFSET:
-			if (opthdr->option_length != 8) {
+			if (opthdr.option_length != 8) {
 				snprintf(errbuf, PCAP_ERRBUF_SIZE,
 				    "Interface Description Block has if_tsoffset option with length %u != 8",
-				    opthdr->option_length);
+				    opthdr.option_length);
 				return (-1);
 			}
 			if (saw_tsoffset) {
@@ -583,7 +582,7 @@ done:
 }
 
 static int
-add_interface(pcap_t *p, struct interface_description_block *idbp,
+add_interface(pcap_t *p, const struct interface_description_block *idbp,
     struct block_cursor *cursor, char *errbuf)
 {
 	struct pcap_ng_sf *ps;
@@ -780,14 +779,13 @@ pcap_ng_check_header(const uint8_t *magic, FILE *fp, u_int precision,
 	size_t amt_read;
 	bpf_u_int32 total_length;
 	bpf_u_int32 byte_order_magic;
-	struct block_header *bhdrp;
-	struct section_header_block *shbp;
+	u_short major_version, minor_version;
 	pcap_t *p;
 	int swapped = 0;
 	struct pcap_ng_sf *ps;
 	int status;
 	struct block_cursor cursor;
-	struct interface_description_block *idbp;
+	struct interface_description_block idb;
 
 	/*
 	 * Assume no read errors.
@@ -817,11 +815,8 @@ pcap_ng_check_header(const uint8_t *magic, FILE *fp, u_int precision,
 	 * conceivably, be an ordinary text file.
 	 *
 	 * It could not, however, conceivably be any other type of
-	 * capture file, so we can read the rest of the putative
-	 * Section Header Block; put the block type in the common
-	 * header, read the rest of the common header and the
-	 * fixed-length portion of the SHB, and look for the byte-order
-	 * magic value.
+	 * capture file, so read the length and byte-order magic of the
+	 * putative Section Header Block.
 	 */
 	amt_read = fread(&total_length, 1, sizeof(total_length), fp);
 	if (amt_read < sizeof(total_length)) {
@@ -868,11 +863,13 @@ pcap_ng_check_header(const uint8_t *magic, FILE *fp, u_int precision,
 	/*
 	 * Check the sanity of the total length.
 	 */
-	if (total_length < sizeof(*bhdrp) + sizeof(*shbp) + sizeof(struct block_trailer) ||
+	if (total_length < sizeof(struct block_header) +
+	    sizeof(struct section_header_block) + sizeof(struct block_trailer) ||
             (total_length > BT_SHB_INSANE_MAX)) {
 		snprintf(errbuf, PCAP_ERRBUF_SIZE,
 		    "Section Header Block in pcapng dump file has invalid length %zu < _%u_ < %u (BT_SHB_INSANE_MAX)",
-		    sizeof(*bhdrp) + sizeof(*shbp) + sizeof(struct block_trailer),
+		    sizeof(struct block_header) + sizeof(struct section_header_block) +
+		    sizeof(struct block_trailer),
 		    total_length,
 		    BT_SHB_INSANE_MAX);
 
@@ -944,31 +941,21 @@ pcap_ng_check_header(const uint8_t *magic, FILE *fp, u_int precision,
 	}
 	ps->max_blocksize = INITIAL_MAX_BLOCKSIZE;
 
-	/*
-	 * Copy the stuff we've read to the buffer, and read the rest
-	 * of the SHB.
-	 */
-	bhdrp = (struct block_header *)p->buffer;
-	shbp = (struct section_header_block *)(p->buffer + sizeof(struct block_header));
-	bhdrp->block_type = magic_int;
-	bhdrp->total_length = total_length;
-	shbp->byte_order_magic = byte_order_magic;
-	if (read_bytes(fp,
-	    p->buffer + (sizeof(magic_int) + sizeof(total_length) + sizeof(byte_order_magic)),
-	    total_length - (sizeof(magic_int) + sizeof(total_length) + sizeof(byte_order_magic)),
-	    1, errbuf) == -1)
+	cursor.data = p->buffer;
+	cursor.data_remaining = total_length;
+	cursor.block_type = BT_SHB;
+	if (read_block_remainder(fp, &cursor,
+	    sizeof(struct block_header) + sizeof(byte_order_magic), errbuf) == -1)
+		goto fail;
+
+	cursor.data_remaining -= sizeof(struct block_trailer);
+	if (!copy_from_block_data(&cursor, &major_version, sizeof(major_version), errbuf) ||
+	    !copy_from_block_data(&cursor, &minor_version, sizeof(minor_version), errbuf))
 		goto fail;
 
 	if (p->swapped) {
-		/*
-		 * Byte-swap the fields we've read.
-		 */
-		shbp->major_version = PCAP_BSWAP_16(shbp->major_version);
-		shbp->minor_version = PCAP_BSWAP_16(shbp->minor_version);
-
-		/*
-		 * XXX - we don't care about the section length.
-		 */
+		major_version = PCAP_BSWAP_16(major_version);
+		minor_version = PCAP_BSWAP_16(minor_version);
 	}
 	/* Currently only SHB versions 1.0 and 1.2 are supported;
 	   version 1.2 is treated as being the same as version 1.0.
@@ -984,16 +971,15 @@ pcap_ng_check_header(const uint8_t *magic, FILE *fp, u_int precision,
 	   presumably they can also report an error if they skip
 	   all the way to the end of the file without finding
 	   any versions that they support. */
-	if (! (shbp->major_version == PCAP_NG_VERSION_MAJOR &&
-	       (shbp->minor_version == PCAP_NG_VERSION_MINOR ||
-	        shbp->minor_version == 2))) {
+	if (! (major_version == PCAP_NG_VERSION_MAJOR &&
+	       (minor_version == PCAP_NG_VERSION_MINOR || minor_version == 2))) {
 		snprintf(errbuf, PCAP_ERRBUF_SIZE,
 		    "unsupported pcapng savefile version %u.%u",
-		    shbp->major_version, shbp->minor_version);
+		    major_version, minor_version);
 		goto fail;
 	}
-	p->version_major = shbp->major_version;
-	p->version_minor = shbp->minor_version;
+	p->version_major = major_version;
+	p->version_minor = minor_version;
 
 	/*
 	 * Save the time stamp resolution the user requested.
@@ -1019,27 +1005,13 @@ pcap_ng_check_header(const uint8_t *magic, FILE *fp, u_int precision,
 		switch (cursor.block_type) {
 
 		case BT_IDB:
-			/*
-			 * Get a pointer to the fixed-length portion of the
-			 * IDB.
-			 */
-			idbp = get_from_block_data(&cursor, sizeof(*idbp),
-			    errbuf);
-			if (idbp == NULL)
+			if (!get_idb_from_block_data(p, &cursor, &idb, errbuf))
 				goto fail;	/* error */
-
-			/*
-			 * Byte-swap it if necessary.
-			 */
-			if (p->swapped) {
-				idbp->linktype = PCAP_BSWAP_16(idbp->linktype);
-				idbp->snaplen = PCAP_BSWAP_32(idbp->snaplen);
-			}
 
 			/*
 			 * Try to add this interface.
 			 */
-			if (!add_interface(p, idbp, &cursor, errbuf))
+			if (!add_interface(p, &idb, &cursor, errbuf))
 				goto fail;
 
 			goto done;
@@ -1065,8 +1037,8 @@ pcap_ng_check_header(const uint8_t *magic, FILE *fp, u_int precision,
 	}
 
 done:
-	p->linktype = linktype_to_dlt(idbp->linktype);
-	p->snapshot = pcapint_adjust_snapshot(p->linktype, idbp->snaplen);
+	p->linktype = linktype_to_dlt(idb.linktype);
+	p->snapshot = pcapint_adjust_snapshot(p->linktype, idb.snaplen);
 	p->linktype_ext = 0;
 
 	/*
@@ -1114,7 +1086,7 @@ pcap_ng_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 	struct simple_packet_block *spbp;
 	struct packet_block *pbp;
 	bpf_u_int32 interface_id = 0xFFFFFFFF;
-	struct interface_description_block *idbp;
+	struct interface_description_block idb;
 	struct section_header_block *shbp;
 	FILE *fp = p->rfile;
 	uint64_t t, sec, frac;
@@ -1230,22 +1202,8 @@ pcap_ng_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 			goto found;
 
 		case BT_IDB:
-			/*
-			 * Interface Description Block.  Get a pointer
-			 * to its fixed-length portion.
-			 */
-			idbp = get_from_block_data(&cursor, sizeof(*idbp),
-			    p->errbuf);
-			if (idbp == NULL)
+			if (!get_idb_from_block_data(p, &cursor, &idb, p->errbuf))
 				return (-1);	/* error */
-
-			/*
-			 * Byte-swap it if necessary.
-			 */
-			if (p->swapped) {
-				idbp->linktype = PCAP_BSWAP_16(idbp->linktype);
-				idbp->snaplen = PCAP_BSWAP_32(idbp->snaplen);
-			}
 
 			/*
 			 * If the link-layer type or snapshot length
@@ -1255,7 +1213,7 @@ pcap_ng_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 			 * XXX - just discard packets from those
 			 * interfaces?
 			 */
-			const int idb_linktype = linktype_to_dlt(idbp->linktype);
+			const int idb_linktype = linktype_to_dlt(idb.linktype);
 			if (p->linktype != idb_linktype) {
 				snprintf(p->errbuf, PCAP_ERRBUF_SIZE,
 				    "an interface has a type %u different from the type of the first interface",
@@ -1268,17 +1226,17 @@ pcap_ng_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 			 * snapshot length.
 			 */
 			if ((bpf_u_int32)p->snapshot !=
-			    pcapint_adjust_snapshot(p->linktype, idbp->snaplen)) {
+			    pcapint_adjust_snapshot(p->linktype, idb.snaplen)) {
 				snprintf(p->errbuf, PCAP_ERRBUF_SIZE,
 				    "an interface has a snapshot length %u different from the snapshot length of the first interface",
-				    idbp->snaplen);
+				    idb.snaplen);
 				return (-1);
 			}
 
 			/*
 			 * Try to add this interface.
 			 */
-			if (!add_interface(p, idbp, &cursor, p->errbuf))
+			if (!add_interface(p, &idb, &cursor, p->errbuf))
 				return (-1);
 			break;
 

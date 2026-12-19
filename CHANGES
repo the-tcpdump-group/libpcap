@@ -10,6 +10,7 @@ DayOfTheWeek, Month DD, YYYY / The Tcpdump Group
        that maps to a DLT_ with a possibly-different numerical value
        than that of the linktype). (Addresses the issue pointed out in
        pull request #1766.)
+      Read pcapng block headers through a bounded cursor.
     Building and testing:
       Improve assorted aspects of "make releasetar".
       testprogs: Add a program to test the libpcap savefile reading code.
