@@ -391,7 +391,7 @@ pcap_next_zbuf(pcap_t *p, u_int *cc)
 		FD_SET(p->fd, &r_set);
 		if (tmout != 0) {
 			tv.tv_sec = tmout / 1000;
-			tv.tv_usec = (tmout * 1000) % 1000000;
+			tv.tv_usec = (tmout % 1000) * 1000;
 		}
 		r = select(p->fd + 1, &r_set, NULL, NULL,
 		    p->opt.timeout != 0 ? &tv : NULL);
@@ -2564,7 +2564,7 @@ pcap_activate_bpf(pcap_t *p)
 
 		if (IOCPARM_LEN(BIOCSRTIMEOUT) != sizeof(struct timeval)) {
 			bpf_to.tv_sec = p->opt.timeout / 1000;
-			bpf_to.tv_usec = (p->opt.timeout * 1000) % 1000000;
+			bpf_to.tv_usec = (p->opt.timeout % 1000) * 1000;
 			if (ioctl(p->fd, BIOCSRTIMEOUT, (caddr_t)&bpf_to) < 0) {
 				pcapint_fmt_errmsg_for_errno(p->errbuf,
 				    PCAP_ERRBUF_SIZE, errno, "BIOCSRTIMEOUT");
@@ -2574,7 +2574,7 @@ pcap_activate_bpf(pcap_t *p)
 		} else {
 #endif
 			to.tv_sec = p->opt.timeout / 1000;
-			to.tv_usec = (p->opt.timeout * 1000) % 1000000;
+			to.tv_usec = (p->opt.timeout % 1000) * 1000;
 			if (ioctl(p->fd, BIOCSRTIMEOUT, (caddr_t)&to) < 0) {
 				pcapint_fmt_errmsg_for_errno(p->errbuf,
 				    PCAP_ERRBUF_SIZE, errno, "BIOCSRTIMEOUT");
