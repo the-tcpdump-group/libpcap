@@ -1082,12 +1082,12 @@ pcap_ng_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 	struct pcap_ng_sf *ps = p->priv;
 	struct block_cursor cursor;
 	int status;
-	struct enhanced_packet_block *epbp;
-	struct simple_packet_block *spbp;
-	struct packet_block *pbp;
+	struct enhanced_packet_block epb;
+	struct simple_packet_block spb;
+	struct packet_block pb;
 	bpf_u_int32 interface_id = 0xFFFFFFFF;
 	struct interface_description_block idb;
-	struct section_header_block *shbp;
+	struct section_header_block shb;
 	FILE *fp = p->rfile;
 	uint64_t t, sec, frac;
 
@@ -1108,42 +1108,24 @@ pcap_ng_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 		switch (cursor.block_type) {
 
 		case BT_EPB:
-			/*
-			 * Get a pointer to the fixed-length portion of the
-			 * EPB.
-			 */
-			epbp = get_from_block_data(&cursor, sizeof(*epbp),
-			    p->errbuf);
-			if (epbp == NULL)
+			if (!copy_from_block_data(&cursor, &epb, sizeof(epb), p->errbuf))
 				return (-1);	/* error */
 
-			/*
-			 * Byte-swap it if necessary.
-			 */
 			if (p->swapped) {
-				/* these were written in opposite byte order */
-				interface_id = PCAP_BSWAP_32(epbp->interface_id);
-				hdr->caplen = PCAP_BSWAP_32(epbp->caplen);
-				hdr->len = PCAP_BSWAP_32(epbp->len);
-				t = ((uint64_t)PCAP_BSWAP_32(epbp->timestamp_high)) << 32 |
-				    PCAP_BSWAP_32(epbp->timestamp_low);
-			} else {
-				interface_id = epbp->interface_id;
-				hdr->caplen = epbp->caplen;
-				hdr->len = epbp->len;
-				t = ((uint64_t)epbp->timestamp_high) << 32 |
-				    epbp->timestamp_low;
+				epb.interface_id = PCAP_BSWAP_32(epb.interface_id);
+				epb.caplen = PCAP_BSWAP_32(epb.caplen);
+				epb.len = PCAP_BSWAP_32(epb.len);
+				epb.timestamp_high = PCAP_BSWAP_32(epb.timestamp_high);
+				epb.timestamp_low = PCAP_BSWAP_32(epb.timestamp_low);
 			}
+			interface_id = epb.interface_id;
+			hdr->caplen = epb.caplen;
+			hdr->len = epb.len;
+			t = ((uint64_t)epb.timestamp_high << 32) | epb.timestamp_low;
 			goto found;
 
 		case BT_SPB:
-			/*
-			 * Get a pointer to the fixed-length portion of the
-			 * SPB.
-			 */
-			spbp = get_from_block_data(&cursor, sizeof(*spbp),
-			    p->errbuf);
-			if (spbp == NULL)
+			if (!copy_from_block_data(&cursor, &spb, sizeof(spb), p->errbuf))
 				return (-1);	/* error */
 
 			/*
@@ -1152,14 +1134,7 @@ pcap_ng_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 			 */
 			interface_id = 0;
 
-			/*
-			 * Byte-swap it if necessary.
-			 */
-			if (p->swapped) {
-				/* these were written in opposite byte order */
-				hdr->len = PCAP_BSWAP_32(spbp->len);
-			} else
-				hdr->len = spbp->len;
+			hdr->len = p->swapped ? PCAP_BSWAP_32(spb.len) : spb.len;
 
 			/*
 			 * The SPB doesn't give the captured length;
@@ -1173,32 +1148,20 @@ pcap_ng_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 			goto found;
 
 		case BT_PB:
-			/*
-			 * Get a pointer to the fixed-length portion of the
-			 * PB.
-			 */
-			pbp = get_from_block_data(&cursor, sizeof(*pbp),
-			    p->errbuf);
-			if (pbp == NULL)
+			if (!copy_from_block_data(&cursor, &pb, sizeof(pb), p->errbuf))
 				return (-1);	/* error */
 
-			/*
-			 * Byte-swap it if necessary.
-			 */
 			if (p->swapped) {
-				/* these were written in opposite byte order */
-				interface_id = PCAP_BSWAP_16(pbp->interface_id);
-				hdr->caplen = PCAP_BSWAP_32(pbp->caplen);
-				hdr->len = PCAP_BSWAP_32(pbp->len);
-				t = ((uint64_t)PCAP_BSWAP_32(pbp->timestamp_high)) << 32 |
-				    PCAP_BSWAP_32(pbp->timestamp_low);
-			} else {
-				interface_id = pbp->interface_id;
-				hdr->caplen = pbp->caplen;
-				hdr->len = pbp->len;
-				t = ((uint64_t)pbp->timestamp_high) << 32 |
-				    pbp->timestamp_low;
+				pb.interface_id = PCAP_BSWAP_16(pb.interface_id);
+				pb.caplen = PCAP_BSWAP_32(pb.caplen);
+				pb.len = PCAP_BSWAP_32(pb.len);
+				pb.timestamp_high = PCAP_BSWAP_32(pb.timestamp_high);
+				pb.timestamp_low = PCAP_BSWAP_32(pb.timestamp_low);
 			}
+			interface_id = pb.interface_id;
+			hdr->caplen = pb.caplen;
+			hdr->len = pb.len;
+			t = ((uint64_t)pb.timestamp_high << 32) | pb.timestamp_low;
 			goto found;
 
 		case BT_IDB:
@@ -1241,13 +1204,7 @@ pcap_ng_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 			break;
 
 		case BT_SHB:
-			/*
-			 * Section Header Block.  Get a pointer
-			 * to its fixed-length portion.
-			 */
-			shbp = get_from_block_data(&cursor, sizeof(*shbp),
-			    p->errbuf);
-			if (shbp == NULL)
+			if (!copy_from_block_data(&cursor, &shb, sizeof(shb), p->errbuf))
 				return (-1);	/* error */
 
 			/*
@@ -1256,10 +1213,8 @@ pcap_ng_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 			 * We'll check for that later.
 			 */
 			if (p->swapped) {
-				shbp->byte_order_magic =
-				    PCAP_BSWAP_32(shbp->byte_order_magic);
-				shbp->major_version =
-				    PCAP_BSWAP_16(shbp->major_version);
+				shb.byte_order_magic = PCAP_BSWAP_32(shb.byte_order_magic);
+				shb.major_version = PCAP_BSWAP_16(shb.major_version);
 			}
 
 			/*
@@ -1267,7 +1222,7 @@ pcap_ng_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 			 * pcap_is_swapped() shouldn't change its
 			 * return value in the middle of reading a capture.
 			 */
-			switch (shbp->byte_order_magic) {
+			switch (shb.byte_order_magic) {
 
 			case BYTE_ORDER_MAGIC:
 				/*
@@ -1296,10 +1251,10 @@ pcap_ng_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 			 * Make sure the major version is the version
 			 * we handle.
 			 */
-			if (shbp->major_version != PCAP_NG_VERSION_MAJOR) {
+			if (shb.major_version != PCAP_NG_VERSION_MAJOR) {
 				snprintf(p->errbuf, PCAP_ERRBUF_SIZE,
 				    "unknown pcapng savefile major version number %u",
-				    shbp->major_version);
+				    shb.major_version);
 				return (-1);
 			}
 
