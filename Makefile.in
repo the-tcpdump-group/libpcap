@@ -59,6 +59,7 @@ ADDLARCHIVEOBJS = @ADDLARCHIVEOBJS@
 LIBS = @LIBS@
 CROSSFLAGS=
 CFLAGS = @CFLAGS@   ${CROSSFLAGS}
+CPPFLAGS = @CPPFLAGS@
 LDFLAGS = @LDFLAGS@ ${CROSSFLAGS}
 DYEXT = @DYEXT@
 RPATH = @RPATH@
@@ -71,7 +72,7 @@ INSTALL_RPCAPD=@INSTALL_RPCAPD@
 PERL?=perl
 
 # Standard CFLAGS for building members of a shared library
-FULL_CFLAGS = $(CCOPT) @V_LIB_CCOPT_FAT@ $(SHLIB_CCOPT) $(INCLS) $(DEFS) $(CFLAGS)
+FULL_CFLAGS = $(CCOPT) @V_LIB_CCOPT_FAT@ $(SHLIB_CCOPT) $(INCLS) $(DEFS) $(CFLAGS) $(CPPFLAGS)
 
 INSTALL = @INSTALL@
 INSTALL_PROGRAM = @INSTALL_PROGRAM@
@@ -832,7 +833,7 @@ whitespacecheck: make_helper.sh
 	@"$(srcdir)/make_helper.sh" $@
 
 depend:	$(GENERATED_C_SRC) $(GENHDR)
-	$(MKDEP) -c $(CC) -m "$(DEPENDENCY_CFLAG)" -s "$(srcdir)" $(CFLAGS) $(DEFS) $(INCLS) $(SRC)
+	$(MKDEP) -c $(CC) -m "$(DEPENDENCY_CFLAG)" -s "$(srcdir)" $(CFLAGS) $(CPPFLAGS) $(DEFS) $(INCLS) $(SRC)
 	(cd rpcapd && $(MAKE) depend)
 	(cd testprogs && $(MAKE) depend)
 
