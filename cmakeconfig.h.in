@@ -2,6 +2,15 @@
 
 #define LIBPCAP_CONFIG_H
 
+/* Define to use libc fortification as a build default. */
+#cmakedefine PCAP_ENABLE_FORTIFY 1
+
+/* Preserve an explicit level and leave unoptimized builds alone. */
+#if defined(PCAP_ENABLE_FORTIFY) && !defined(_FORTIFY_SOURCE) && \
+    defined(__OPTIMIZE__) && __OPTIMIZE__ > 0
+#define _FORTIFY_SOURCE 2
+#endif
+
 /* Define to 1 if arpa/inet.h declares `ether_hostton' */
 #cmakedefine ARPA_INET_H_DECLARES_ETHER_HOSTTON 1
 

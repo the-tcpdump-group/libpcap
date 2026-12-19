@@ -139,6 +139,36 @@ AC_CHECK_SIZEOF([time_t],,[#include <time.h>])
 AC_LBL_C_INIT(V_CCOPT, V_INCLS)
 AC_LBL_SHLIBS_INIT
 
+AC_ARG_ENABLE([hardening],
+	[AS_HELP_STRING([--disable-hardening],
+		[disable supported build hardening defaults])])
+case "$host_os" in
+linux*)
+	if test "$enable_hardening" != no && test "$GCC" = yes; then
+		AC_CACHE_CHECK([for libc fortification level 2],
+			[pcap_cv_fortify_source], [
+			pcap_save_CFLAGS="$CFLAGS"
+			CFLAGS="$CFLAGS -O2"
+			AC_COMPILE_IFELSE([AC_LANG_SOURCE([[
+#undef _FORTIFY_SOURCE
+#define _FORTIFY_SOURCE 2
+#include <string.h>
+#if !defined(__USE_FORTIFY_LEVEL) || __USE_FORTIFY_LEVEL < 2
+#error libc does not provide fortification level 2
+#endif
+int main(void) { return 0; }
+			]])], [pcap_cv_fortify_source=yes],
+			[pcap_cv_fortify_source=no])
+			CFLAGS="$pcap_save_CFLAGS"
+		])
+		if test "$pcap_cv_fortify_source" = yes; then
+			AC_DEFINE([PCAP_ENABLE_FORTIFY], [1],
+				[Define to use libc fortification as a build default.])
+		fi
+	fi
+	;;
+esac
+
 #
 # Check whether the platform for which we're compiling requires extra
 # defines and libraries.  If so, add them to CFLAGS and LIBS, as we want
@@ -2927,6 +2957,13 @@ AC_PROG_INSTALL
 
 AC_CONFIG_HEADERS([config.h])
 AH_TOP([#define LIBPCAP_CONFIG_H])
+AH_BOTTOM([
+/* Preserve an explicit level and leave unoptimized builds alone. */
+#if defined(PCAP_ENABLE_FORTIFY) && !defined(_FORTIFY_SOURCE) && \
+    defined(__OPTIMIZE__) && __OPTIMIZE__ > 0
+#define _FORTIFY_SOURCE 2
+#endif
+])
 
 AC_SUBST(V_SHLIB_CCOPT)
 AC_SUBST(V_SHLIB_CMD)

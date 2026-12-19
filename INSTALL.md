@@ -68,6 +68,11 @@ libpcap in a build directory is not supported.
 
 An `uninstall` target is supported with both `./configure` and CMake.
 
+Optimized Linux builds use libc fortification level 2 when supported.
+An explicitly defined `_FORTIFY_SOURCE` takes precedence. Use
+`./configure --disable-hardening` or `cmake -DENABLE_HARDENING=OFF`
+to disable the project's hardening defaults.
+
 ***DO NOT*** run the build as root; there is no need to do so, running
 anything as root that doesn't need to be run as root increases the risk
 of damaging your system, and running the build as root will put files in

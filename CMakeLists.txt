@@ -507,6 +507,7 @@ option(ENABLE_REMOTE "Enable remote capture" OFF)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     option(BUILD_WITH_LIBNL "Build with libnl" ON)
+    option(ENABLE_HARDENING "Enable supported build hardening defaults" ON)
 endif()
 
 #
@@ -2744,6 +2745,23 @@ if(ENABLE_REMOTE)
         set(PROJECT_SOURCE_LIST_C ${PROJECT_SOURCE_LIST_C} sslutils.c)
     endif()
 endif(ENABLE_REMOTE)
+
+if(ENABLE_HARDENING AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+   CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang)$")
+    cmake_push_check_state()
+    set(CMAKE_REQUIRED_FLAGS "${CMAKE_REQUIRED_FLAGS} -O2")
+    check_c_source_compiles("
+#undef _FORTIFY_SOURCE
+#define _FORTIFY_SOURCE 2
+#include <string.h>
+#if !defined(__USE_FORTIFY_LEVEL) || __USE_FORTIFY_LEVEL < 2
+#error libc does not provide fortification level 2
+#endif
+int main(void) { return 0; }
+" HAVE_FORTIFY_SOURCE)
+    cmake_pop_check_state()
+    set(PCAP_ENABLE_FORTIFY ${HAVE_FORTIFY_SOURCE})
+endif()
 
 ###################################################################
 #   Warning options
