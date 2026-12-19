@@ -567,8 +567,8 @@ static int pcap_read_nocb_remote(pcap_t *p, struct pcap_pkthdr *pkt_header, u_ch
 				/* Interrupted receive. */
 				return 0;
 			}
+			gen_header->plen = ntohl(gen_header->plen);
 		}
-		gen_header->plen = ntohl(gen_header->plen);
 
 		/*
 		 * Validate the rpcap general payload length declared in the
@@ -3474,7 +3474,7 @@ static int rpcap_recv_msg_header(PCAP_SOCKET sock, SSL *ssl, struct rpcap_header
 	nrecv = sock_recv(sock, ssl, (char *) header, sizeof(struct rpcap_header),
 	    SOCK_RECEIVEALL_YES|SOCK_EOF_IS_ERROR, errbuf,
 	    PCAP_ERRBUF_SIZE);
-	if (nrecv == -1)
+	if (nrecv < 0)
 	{
 		/* Network error. */
 		return -1;
@@ -3632,7 +3632,7 @@ static int rpcap_recv(PCAP_SOCKET sock, SSL *ssl, void *buffer, size_t toread, u
 	}
 	nread = sock_recv(sock, ssl, buffer, toread,
 	    SOCK_RECEIVEALL_YES|SOCK_EOF_IS_ERROR, errbuf, PCAP_ERRBUF_SIZE);
-	if (nread == -1)
+	if (nread < 0)
 	{
 		return -1;
 	}
@@ -3655,7 +3655,7 @@ static void rpcap_msg_err(PCAP_SOCKET sockctrl, SSL *ssl, uint32_t plen, char *r
 		 */
 		if (sock_recv(sockctrl, ssl, remote_errbuf, PCAP_ERRBUF_SIZE - 1,
 		    SOCK_RECEIVEALL_YES|SOCK_EOF_IS_ERROR, errbuf,
-		    PCAP_ERRBUF_SIZE) == -1)
+		    PCAP_ERRBUF_SIZE) < 0)
 		{
 			// Network error.
 			DIAG_OFF_FORMAT_TRUNCATION
@@ -3692,7 +3692,7 @@ static void rpcap_msg_err(PCAP_SOCKET sockctrl, SSL *ssl, uint32_t plen, char *r
 	{
 		if (sock_recv(sockctrl, ssl, remote_errbuf, plen,
 		    SOCK_RECEIVEALL_YES|SOCK_EOF_IS_ERROR, errbuf,
-		    PCAP_ERRBUF_SIZE) == -1)
+		    PCAP_ERRBUF_SIZE) < 0)
 		{
 			// Network error.
 			DIAG_OFF_FORMAT_TRUNCATION

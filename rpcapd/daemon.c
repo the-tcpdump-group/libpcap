@@ -259,9 +259,11 @@ daemon_serviceloop(PCAP_SOCKET sockctrl, int isactive, char *passiveClients,
 	// initial plaintext request to a server and an initial TLS
 	// handshake message.
 	//
-	nrecv = sock_recv(sockctrl, NULL, (char *)&first_octet, 1,
-	    SOCK_EOF_ISNT_ERROR|SOCK_MSG_PEEK, errbuf, PCAP_ERRBUF_SIZE);
-	if (nrecv == -1)
+	do {
+		nrecv = sock_recv(sockctrl, NULL, (char *)&first_octet, 1,
+		    SOCK_EOF_ISNT_ERROR|SOCK_MSG_PEEK, errbuf, PCAP_ERRBUF_SIZE);
+	} while (nrecv == -3);
+	if (nrecv < 0)
 	{
 		// Fatal error.
 		rpcapd_log(LOGPRIO_ERROR, "Peek from client failed: %s", errbuf);
@@ -363,7 +365,7 @@ daemon_serviceloop(PCAP_SOCKET sockctrl, int isactive, char *passiveClients,
 			nrecv = sock_recv(sockctrl, ssl, (char *) &tls_header,
 			    sizeof tls_header, SOCK_RECEIVEALL_YES|SOCK_EOF_ISNT_ERROR,
 			    errbuf, PCAP_ERRBUF_SIZE);
-			if (nrecv == -1)
+			if (nrecv < 0)
 			{
 				// Network error.
 				rpcapd_log(LOGPRIO_ERROR, "Read from client failed: %s", errbuf);
@@ -1150,7 +1152,7 @@ daemon_msg_err(PCAP_SOCKET sockctrl, SSL *ssl, uint32_t plen)
 		 */
 		if (sock_recv(sockctrl, ssl, remote_errbuf, PCAP_ERRBUF_SIZE - 1,
 		    SOCK_RECEIVEALL_YES|SOCK_EOF_IS_ERROR, errbuf,
-		    PCAP_ERRBUF_SIZE) == -1)
+		    PCAP_ERRBUF_SIZE) < 0)
 		{
 			// Network error.
 			rpcapd_log(LOGPRIO_ERROR, "Read from client failed: %s", errbuf);
@@ -1176,7 +1178,7 @@ daemon_msg_err(PCAP_SOCKET sockctrl, SSL *ssl, uint32_t plen)
 	{
 		if (sock_recv(sockctrl, ssl, remote_errbuf, plen,
 		    SOCK_RECEIVEALL_YES|SOCK_EOF_IS_ERROR, errbuf,
-		    PCAP_ERRBUF_SIZE) == -1)
+		    PCAP_ERRBUF_SIZE) < 0)
 		{
 			// Network error.
 			rpcapd_log(LOGPRIO_ERROR, "Read from client failed: %s", errbuf);
@@ -1863,7 +1865,7 @@ daemon_msg_open_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 
 	nread = sock_recv(pars->sockctrl, pars->ssl, source, plen,
 	    SOCK_RECEIVEALL_YES|SOCK_EOF_IS_ERROR, errbuf, PCAP_ERRBUF_SIZE);
-	if (nread == -1)
+	if (nread < 0)
 	{
 		rpcapd_log(LOGPRIO_ERROR, "Read from client failed: %s", errbuf);
 		return -1;
@@ -2921,7 +2923,7 @@ rpcapd_recv_msg_header(PCAP_SOCKET sock, SSL *ssl, struct rpcap_header *headerp)
 
 	nread = sock_recv(sock, ssl, (char *) headerp, sizeof(struct rpcap_header),
 	    SOCK_RECEIVEALL_YES|SOCK_EOF_ISNT_ERROR, errbuf, PCAP_ERRBUF_SIZE);
-	if (nread == -1)
+	if (nread < 0)
 	{
 		// Network error.
 		rpcapd_log(LOGPRIO_ERROR, "Read from client failed: %s", errbuf);
@@ -2959,7 +2961,7 @@ rpcapd_recv(PCAP_SOCKET sock, SSL *ssl, char *buffer, size_t toread, uint32_t *p
 	}
 	nread = sock_recv(sock, ssl, buffer, toread,
 	    SOCK_RECEIVEALL_YES|SOCK_EOF_IS_ERROR, errbuf, PCAP_ERRBUF_SIZE);
-	if (nread == -1)
+	if (nread < 0)
 	{
 		rpcapd_log(LOGPRIO_ERROR, "Read from client failed: %s", errbuf);
 		return -1;

@@ -62,6 +62,9 @@ if(NOT WIN32)
 endif()
 
 add_test_executable(threadsignaltest ${CMAKE_THREAD_LIBS_INIT})
+if(ENABLE_REMOTE AND NOT WIN32)
+  add_test_executable(sockrecvtest ${CMAKE_THREAD_LIBS_INIT})
+endif()
 
 # Same as in configure.ac.
 if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD" OR

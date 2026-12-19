@@ -1460,7 +1460,11 @@ int sock_recv(PCAP_SOCKET sock, SSL *ssl _U_NOSSL_, void *buffer, size_t size,
 		{
 #ifndef _WIN32
 			if (errno == EINTR)
+			{
+				if (flags & SOCK_RECEIVEALL_YES)
+					continue;
 				return -3;
+			}
 #endif
 			sock_geterrmsg(errbuf, errbuflen, "recv() failed");
 			return -1;
@@ -1675,9 +1679,20 @@ int sock_discard(PCAP_SOCKET sock, SSL *ssl, int size, char *errbuf,
 	 * We do not want to create a bigger variable because this causes the program to exit on
 	 * some platforms (e.g. BSD)
 	 */
+	if (size < 0)
+	{
+		if (errbuf)
+		{
+			snprintf(errbuf, errbuflen,
+			    "Can't discard a negative number of bytes");
+		}
+		return -1;
+	}
+
 	while (size > TEMP_BUF_SIZE)
 	{
-		if (sock_recv(sock, ssl, buffer, TEMP_BUF_SIZE, SOCK_RECEIVEALL_YES, errbuf, errbuflen) == -1)
+		if (sock_recv(sock, ssl, buffer, TEMP_BUF_SIZE,
+		    SOCK_RECEIVEALL_YES|SOCK_EOF_IS_ERROR, errbuf, errbuflen) < 0)
 			return -1;
 
 		size -= TEMP_BUF_SIZE;
@@ -1689,7 +1704,8 @@ int sock_discard(PCAP_SOCKET sock, SSL *ssl, int size, char *errbuf,
 	 */
 	if (size)
 	{
-		if (sock_recv(sock, ssl, buffer, size, SOCK_RECEIVEALL_YES, errbuf, errbuflen) == -1)
+		if (sock_recv(sock, ssl, buffer, size,
+		    SOCK_RECEIVEALL_YES|SOCK_EOF_IS_ERROR, errbuf, errbuflen) < 0)
 			return -1;
 	}
 
