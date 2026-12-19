@@ -2761,6 +2761,45 @@ int main(void) { return 0; }
 " HAVE_FORTIFY_SOURCE)
     cmake_pop_check_state()
     set(PCAP_ENABLE_FORTIFY ${HAVE_FORTIFY_SOURCE})
+    if(NOT CMAKE_TRY_COMPILE_TARGET_TYPE STREQUAL "STATIC_LIBRARY")
+        # Keep explicit stack protector options in the toolchain flags.
+        set(_stack_protector_flags "${CMAKE_C_COMPILER_ARG1} ${CMAKE_C_FLAGS} ${EXTRA_CFLAGS}")
+        foreach(_config ${CMAKE_BUILD_TYPE} ${CMAKE_CONFIGURATION_TYPES})
+            string(TOUPPER "${_config}" _config_upper)
+            set(_stack_protector_flags "${_stack_protector_flags} ${CMAKE_C_FLAGS_${_config_upper}}")
+        endforeach()
+        if(NOT _stack_protector_flags MATCHES "(^|[ \t\r\n])-f(no-)?stack-protector([ \t\r\n-]|$)")
+            cmake_push_check_state()
+            check_c_source_compiles("
+#if !defined(__SSP_STRONG__) && !defined(__SSP_ALL__)
+#error compiler does not already provide strong stack protection
+#endif
+int main(void) { return 0; }
+" HAVE_DEFAULT_STACK_PROTECTION)
+
+            if(NOT HAVE_DEFAULT_STACK_PROTECTION)
+                # Link without the candidate flag, as a static library consumer would.
+                list(APPEND CMAKE_REQUIRED_DEFINITIONS -fstack-protector-strong)
+                check_c_source_compiles("
+#include <stdio.h>
+#ifndef __SSP_STRONG__
+#error compiler does not provide strong stack protection
+#endif
+int main(void)
+{
+    char buf[32];
+    return fgets(buf, sizeof(buf), stdin) == NULL;
+}
+" HAVE_STACK_PROTECTOR_STRONG)
+                if(HAVE_STACK_PROTECTOR_STRONG)
+                    set(C_ADDITIONAL_FLAGS "${C_ADDITIONAL_FLAGS} -fstack-protector-strong")
+                endif()
+            endif()
+            unset(HAVE_DEFAULT_STACK_PROTECTION CACHE)
+            unset(HAVE_STACK_PROTECTOR_STRONG CACHE)
+            cmake_pop_check_state()
+        endif()
+    endif()
 endif()
 
 ###################################################################

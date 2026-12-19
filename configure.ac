@@ -143,6 +143,8 @@ AC_ARG_ENABLE([hardening],
 	[AS_HELP_STRING([--disable-hardening],
 		[disable supported build hardening defaults])])
 case "$host_os" in
+linux-android*)
+	;;
 linux*)
 	if test "$enable_hardening" != no && test "$GCC" = yes; then
 		AC_CACHE_CHECK([for libc fortification level 2],
@@ -165,6 +167,53 @@ int main(void) { return 0; }
 			AC_DEFINE([PCAP_ENABLE_FORTIFY], [1],
 				[Define to use libc fortification as a build default.])
 		fi
+
+		case " $CC $CFLAGS $CPPFLAGS " in
+		*" -fstack-protector"*|*" -fno-stack-protector"*)
+			;;
+		*)
+			AC_CACHE_CHECK([whether to add -fstack-protector-strong],
+				[pcap_cv_stack_protector_strong], [
+				pcap_cv_stack_protector_strong=no
+				AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
+#if !defined(__SSP_STRONG__) && !defined(__SSP_ALL__)
+#error compiler does not already provide strong stack protection
+#endif
+				]])], [], [
+					pcap_save_CFLAGS="$CFLAGS"
+					CFLAGS="$CFLAGS -fstack-protector-strong"
+					AC_COMPILE_IFELSE([AC_LANG_SOURCE([[
+#include <stdio.h>
+#ifndef __SSP_STRONG__
+#error compiler does not provide strong stack protection
+#endif
+int pcap_ssp_probe(void);
+int pcap_ssp_probe(void)
+{
+	char buf[32];
+	return fgets(buf, sizeof(buf), stdin) == NULL;
+}
+					]])], [
+						mv conftest.$ac_objext pcap-ssp-probe.$ac_objext
+						CFLAGS="$pcap_save_CFLAGS"
+						pcap_save_LIBS="$LIBS"
+						# Link as a consumer of the static library would.
+						LIBS="pcap-ssp-probe.$ac_objext $LIBS"
+						AC_LINK_IFELSE([AC_LANG_PROGRAM(
+							[[int pcap_ssp_probe(void);]],
+							[[return pcap_ssp_probe();]])],
+							[pcap_cv_stack_protector_strong=yes])
+						LIBS="$pcap_save_LIBS"
+						rm -f pcap-ssp-probe.$ac_objext
+					])
+					CFLAGS="$pcap_save_CFLAGS"
+				])
+			])
+			if test "$pcap_cv_stack_protector_strong" = yes; then
+				V_CCOPT="$V_CCOPT -fstack-protector-strong"
+			fi
+			;;
+		esac
 	fi
 	;;
 esac
