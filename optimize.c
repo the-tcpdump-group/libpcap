@@ -1598,6 +1598,18 @@ use_conflict(const struct block *b, const struct block *succ)
 }
 
 /*
+ * Return true if all the statements in a block leave the X register and
+ * scratch memory unchanged, so the block only defines the accumulator.
+ * Such a block can be moved past other blocks like it only if the
+ * accumulator values used by its branch and left on exit are unchanged.
+ */
+static int
+no_register_or_memory_side_effects(const struct block *b)
+{
+	return (b->def & ~(atomset)ATOMMASK(A_ATOM)) == 0;
+}
+
+/*
  * Given a block that is the successor of an edge, and an edge that
  * dominates that edge, return either a pointer to a child of that
  * block (a block to which that block jumps) if that block is a
@@ -1823,6 +1835,15 @@ or_pullup(opt_state_t *opt_state, struct block *b, struct block *root)
 		return;
 
 	/*
+	 * A block that changes X or scratch memory cannot be reordered with
+	 * other blocks without checking the values of those locations along
+	 * each path.  Restrict pullups to blocks that only modify A, for
+	 * which the value checks below are sufficient.
+	 */
+	if (!no_register_or_memory_side_effects(b))
+		return;
+
+	/*
 	 * Make sure each predecessor loads the same value.
 	 * XXX why?
 	 */
@@ -1860,6 +1881,9 @@ or_pullup(opt_state_t *opt_state, struct block *b, struct block *root)
 		 * Done if that's not going anywhere XXX
 		 */
 		if (*diffp == NULL)
+			return;
+
+		if (!no_register_or_memory_side_effects(*diffp))
 			return;
 
 		/*
@@ -1909,6 +1933,9 @@ or_pullup(opt_state_t *opt_state, struct block *b, struct block *root)
 		 * Done if that's not going anywhere XXX
 		 */
 		if (*samep == NULL)
+			return;
+
+		if (!no_register_or_memory_side_effects(*samep))
 			return;
 
 		/*
@@ -1992,6 +2019,15 @@ and_pullup(opt_state_t *opt_state, struct block *b, struct block *root)
 		return;
 
 	/*
+	 * A block that changes X or scratch memory cannot be reordered with
+	 * other blocks without checking the values of those locations along
+	 * each path.  Restrict pullups to blocks that only modify A, for
+	 * which the value checks below are sufficient.
+	 */
+	if (!no_register_or_memory_side_effects(b))
+		return;
+
+	/*
 	 * Make sure each predecessor loads the same value.
 	 */
 	val = ep->pred->val[A_ATOM];
@@ -2009,6 +2045,9 @@ and_pullup(opt_state_t *opt_state, struct block *b, struct block *root)
 		if (*diffp == NULL)
 			return;
 
+		if (!no_register_or_memory_side_effects(*diffp))
+			return;
+
 		if (JF(*diffp) != JF(b))
 			return;
 
@@ -2024,6 +2063,9 @@ and_pullup(opt_state_t *opt_state, struct block *b, struct block *root)
 	samep = &JT(*diffp);
 	for (;;) {
 		if (*samep == NULL)
+			return;
+
+		if (!no_register_or_memory_side_effects(*samep))
 			return;
 
 		if (JF(*samep) != JF(b))

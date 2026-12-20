@@ -1,6 +1,8 @@
 DayOfTheWeek, Month DD, YYYY / The Tcpdump Group
   Summary for 1.11.2 libpcap release (so far!)
     Source code:
+      Fix optimizer pull-up of blocks that change X or scratch memory,
+        which could produce incorrect VLAN metadata offsets. (Issue #1513)
       Fix argument places for three calls to pcapint_fmt_errmsg_for_errno.
       pcap_sendpacket() now returns PCAP_ERROR_NOT_ACTIVATED for unactivated
         handle.

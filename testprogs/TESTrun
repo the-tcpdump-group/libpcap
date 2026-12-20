@@ -11694,6 +11694,58 @@ my @filter_accept_blocks = (
 			',
 	}, # vlan_eth_linuxext_nullary
 	{
+		name => 'vlan_or_ether_proto_linuxext',
+		skip => skip_config_not_def1 ('HAVE_DECL_SKF_AD_VLAN_TAG_PRESENT'),
+		DLT => 'EN10MB',
+		linuxext => 1,
+		aliases => ['ether proto 0x8892 or (vlan and ether proto 0x8892)'],
+		opt => '
+			(000) ld       #0x0
+			(001) st       M[1]
+			(002) ldh      [12]
+			(003) jeq      #0x8892          jt 15	jf 4
+			(004) ldb      [vlanp]
+			(005) jeq      #0x1             jt 12	jf 6
+			(006) ld       #0x4
+			(007) st       M[1]
+			(008) ldh      [12]
+			(009) jeq      #0x8100          jt 12	jf 10
+			(010) jeq      #0x88a8          jt 12	jf 11
+			(011) jeq      #0x9100          jt 12	jf 16
+			(012) ldx      M[1]
+			(013) ldh      [x + 12]
+			(014) jeq      #0x8892          jt 15	jf 16
+			(015) ret      #262144
+			(016) ret      #0
+			',
+		unopt => '
+			(000) ld       #0x0
+			(001) st       M[0]
+			(002) st       M[1]
+			(003) ldh      [12]
+			(004) jeq      #0x8892          jt 22	jf 5
+			(005) ldb      [vlanp]
+			(006) jeq      #0x1             jt 19	jf 7
+			(007) ld       M[0]
+			(008) add      #4
+			(009) st       M[0]
+			(010) ld       M[1]
+			(011) add      #4
+			(012) st       M[1]
+			(013) ldh      [12]
+			(014) jeq      #0x8100          jt 19	jf 15
+			(015) ldh      [12]
+			(016) jeq      #0x88a8          jt 19	jf 17
+			(017) ldh      [12]
+			(018) jeq      #0x9100          jt 19	jf 23
+			(019) ldx      M[1]
+			(020) ldh      [x + 12]
+			(021) jeq      #0x8892          jt 22	jf 23
+			(022) ret      #262144
+			(023) ret      #0
+			',
+	}, # vlan_or_ether_proto_linuxext
+	{
 		name => 'vlan_eth_linuxext_unary',
 		skip => skip_config_not_def1 ('HAVE_DECL_SKF_AD_VLAN_TAG_PRESENT'),
 		DLT => 'EN10MB',
