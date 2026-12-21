@@ -70,10 +70,11 @@ if(WIN32 OR ((CMAKE_USE_PTHREADS_INIT OR PTHREADS_FOUND) AND HAVE_CRYPT))
       ${pcap_SOURCE_DIR}/missing/getopt.c
       rpcapd.rc
     )
-    include_directories(${pcap_SOURCE_DIR}/rpcapd ${pcap_SOURCE_DIR}/missing)
+    list(APPEND PCAP_BUILD_INCLUDE_DIRS ${pcap_SOURCE_DIR}/rpcapd ${pcap_SOURCE_DIR}/missing)
   endif(WIN32)
 
   add_executable(rpcapd ${RPCAPD_SOURCES})
+  pcap_set_build_options(rpcapd)
 
   if(NOT C_ADDITIONAL_FLAGS STREQUAL "")
     set_target_properties(rpcapd PROPERTIES COMPILE_FLAGS ${C_ADDITIONAL_FLAGS})
