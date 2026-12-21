@@ -445,7 +445,7 @@ endif(MSVC)
 # later, as it depends on C99 features introduced in VS 2015.
 #
 if(MINGW)
-    add_definitions(-D_WIN32_WINNT=0x0601)
+    list(APPEND PCAP_BUILD_DEFINITIONS _WIN32_WINNT=0x0601)
 endif(MINGW)
 
 #
@@ -599,7 +599,7 @@ set(PACKAGE_URL "https://www.tcpdump.org/")
 # Project settings
 ######################################
 
-include_directories(
+set(PCAP_BUILD_INCLUDE_DIRS
     ${CMAKE_CURRENT_BINARY_DIR}
     ${pcap_SOURCE_DIR}
 )
@@ -612,13 +612,13 @@ include(CheckIncludeFile)
 if(WIN32)
 
     if(IS_DIRECTORY ${CMAKE_HOME_DIRECTORY}/../../Common)
-        include_directories(${CMAKE_HOME_DIRECTORY}/../../Common)
+        list(APPEND PCAP_BUILD_INCLUDE_DIRS ${CMAKE_HOME_DIRECTORY}/../../Common)
     endif(IS_DIRECTORY ${CMAKE_HOME_DIRECTORY}/../../Common)
 
     find_package(Packet)
     if(Packet_FOUND)
         set(HAVE_PACKET32 TRUE)
-        include_directories(${Packet_INCLUDE_DIRS})
+        list(APPEND PCAP_BUILD_INCLUDE_DIRS ${Packet_INCLUDE_DIRS})
         #
         # Check whether we have the NPcap PacketIsLoopbackAdapter()
         # function.
@@ -644,8 +644,8 @@ if(WIN32)
 endif(WIN32)
 
 if(MSVC)
-    add_definitions(-D__STDC__)
-    add_definitions(-D_CRT_SECURE_NO_WARNINGS)
+    list(APPEND PCAP_BUILD_DEFINITIONS __STDC__)
+    list(APPEND PCAP_BUILD_DEFINITIONS _CRT_SECURE_NO_WARNINGS)
 endif(MSVC)
 
 if(USE_STATIC_RT)
@@ -710,7 +710,7 @@ include(CheckTypeSize)
 #
 check_include_file(unistd.h HAVE_UNISTD_H)
 if(NOT HAVE_UNISTD_H)
-    add_definitions(-DYY_NO_UNISTD_H)
+    list(APPEND PCAP_BUILD_DEFINITIONS YY_NO_UNISTD_H)
 endif(NOT HAVE_UNISTD_H)
 if(NOT WIN32)
     check_include_file(netinet/if_ether.h HAVE_NETINET_IF_ETHER_H)
@@ -1334,7 +1334,7 @@ if(NOT WIN32)
     #
     # Add the required #defines.
     #
-    add_definitions(${LFS_DEFINITIONS})
+    list(APPEND PCAP_BUILD_DEFINITIONS ${LFS_DEFINITIONS})
   endif()
 
   #
@@ -1347,7 +1347,7 @@ if(NOT WIN32)
     #
     # Add the required #defines.
     #
-    add_definitions(${FSEEKO_DEFINITIONS})
+    list(APPEND PCAP_BUILD_DEFINITIONS ${FSEEKO_DEFINITIONS})
   endif()
 endif()
 
@@ -1562,7 +1562,7 @@ if(ENABLE_REMOTE)
     #
     # We have OpenSSL.
     #
-    include_directories(SYSTEM ${OPENSSL_INCLUDE_DIR})
+    list(APPEND PCAP_BUILD_SYSTEM_INCLUDE_DIRS ${OPENSSL_INCLUDE_DIR})
     set(PCAP_LINK_LIBRARIES ${PCAP_LINK_LIBRARIES} ${OPENSSL_LIBRARIES})
 
     #
@@ -2142,7 +2142,7 @@ else(WIN32)
             pkg_check_modules(LIBNL libnl-genl-3.0)
             if(LIBNL_FOUND)
                 set(HAVE_LIBNL TRUE)
-                include_directories(${LIBNL_INCLUDE_DIRS})
+                list(APPEND PCAP_BUILD_INCLUDE_DIRS ${LIBNL_INCLUDE_DIRS})
                 set(PCAP_LINK_LIBRARIES ${LIBNL_LIBRARIES} ${PCAP_LINK_LIBRARIES})
 
                 #
@@ -2162,7 +2162,7 @@ else(WIN32)
                     # Yes, we have libnl 3.x.
                     #
                     set(PCAP_LINK_LIBRARIES nl-genl-3 nl-3 ${PCAP_LINK_LIBRARIES})
-                    include_directories("/usr/include/libnl3")
+                    list(APPEND PCAP_BUILD_INCLUDE_DIRS "/usr/include/libnl3")
                     set(LIBS "-lnl-genl-3 -lnl-3 ${LIBS}")
                     set(LIBS_STATIC "-lnl-genl-3 -lnl-3 ${LIBS_STATIC}")
                     set(LIBS_PRIVATE "-lnl-genl-3 -lnl-3 ${LIBS_PRIVATE}")
@@ -2542,7 +2542,7 @@ if(NOT DISABLE_DBUS)
     if(DBUS_FOUND)
         set(PCAP_SUPPORT_DBUS TRUE)
         set(PROJECT_SOURCE_LIST_C ${PROJECT_SOURCE_LIST_C} pcap-dbus.c)
-        include_directories(${DBUS_INCLUDE_DIRS})
+        list(APPEND PCAP_BUILD_INCLUDE_DIRS ${DBUS_INCLUDE_DIRS})
 
         #
         # This "helpfully" supplies DBUS_LIBRARIES as a bunch of
@@ -2669,7 +2669,7 @@ if(NOT DISABLE_DAG)
         endif()
         cmake_pop_check_state()
 
-        include_directories(AFTER ${DAG_INCLUDE_DIRS})
+        list(APPEND PCAP_BUILD_INCLUDE_DIRS ${DAG_INCLUDE_DIRS})
         set(PROJECT_SOURCE_LIST_C ${PROJECT_SOURCE_LIST_C} pcap-dag.c)
         set(HAVE_DAG_API TRUE)
         set(PCAP_LINK_LIBRARIES ${PCAP_LINK_LIBRARIES} ${DAG_LIBRARIES})
@@ -2707,7 +2707,7 @@ if(NOT DISABLE_SNF)
         #
         # Yes.
         #
-        include_directories(AFTER ${SNF_INCLUDE_DIRS})
+        list(APPEND PCAP_BUILD_INCLUDE_DIRS ${SNF_INCLUDE_DIRS})
         set(PROJECT_SOURCE_LIST_C ${PROJECT_SOURCE_LIST_C} pcap-snf.c)
         set(HAVE_SNF_API TRUE)
         set(PCAP_LINK_LIBRARIES ${PCAP_LINK_LIBRARIES} ${SNF_LIBRARIES})
@@ -2968,11 +2968,9 @@ endif(NOT MSVC)
 if(NOT "${EXTRA_CFLAGS}" STREQUAL "")
     # The meaning of EXTRA_CFLAGS is "use the exact specified options, or the
     # build risks failing to fail", not "try every specified option, omit those
-    # that do not work and use the rest".  Thus use add_compile_options(), not
-    # foreach()/check_and_add_compiler_option().  Another reason to do that is
-    # that the effect lasts in testprogs/ and testprogs/fuzz/.
-    string(REPLACE " " ";" _extra_cflags_list ${EXTRA_CFLAGS})
-    add_compile_options(${_extra_cflags_list})
+    # that do not work and use the rest".  Pass them to every build target
+    # without filtering them through check_and_add_compiler_option().
+    string(REPLACE " " ";" PCAP_BUILD_OPTIONS ${EXTRA_CFLAGS})
     message(STATUS "Added extra compile options (${EXTRA_CFLAGS})")
 endif()
 
@@ -3166,7 +3164,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "SunOS" AND CMAKE_SYSTEM_VERSION MATCHES "5[.]
     # pcap_t's in different threads, and even that pcap_compile()
     # is thread-safe (it wasn't thread-safe in some older versions).
     #
-    add_definitions(-D_TS_ERRNO)
+    list(APPEND PCAP_BUILD_DEFINITIONS _TS_ERRNO)
 
     if(CMAKE_SYSTEM_VERSION STREQUAL "5.12")
     else()
@@ -3182,7 +3180,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Haiku")
     #
     # Haiku needs _BSD_SOURCE for the _IO* macros because it doesn't use them.
     #
-    add_definitions(-D_BSD_SOURCE)
+    list(APPEND PCAP_BUILD_DEFINITIONS _BSD_SOURCE)
 endif()
 
 source_group("Source Files" FILES ${PROJECT_SOURCE_LIST_C})
@@ -3196,8 +3194,20 @@ if(WIN32)
 endif(WIN32)
 
 #
-# Add subdirectories after we've set various variables, so they pick up
-# pick up those variables.
+# Keep build settings private to each target.  The executables in the
+# subdirectories need the same settings as the libraries.
+#
+function(pcap_set_build_options target)
+    target_include_directories(${target} PRIVATE ${PCAP_BUILD_INCLUDE_DIRS})
+    if(PCAP_BUILD_SYSTEM_INCLUDE_DIRS)
+        target_include_directories(${target} SYSTEM PRIVATE ${PCAP_BUILD_SYSTEM_INCLUDE_DIRS})
+    endif()
+    target_compile_definitions(${target} PRIVATE ${PCAP_BUILD_DEFINITIONS})
+    target_compile_options(${target} PRIVATE ${PCAP_BUILD_OPTIONS})
+endfunction()
+
+#
+# Add subdirectories after setting the build options.
 #
 if(ENABLE_REMOTE)
     add_subdirectory(rpcapd)
@@ -3231,13 +3241,13 @@ if(BUILD_SHARED_LIBS)
         ${CMAKE_CURRENT_BINARY_DIR}/scanner.c
         ${PROJECT_EXTERNAL_OBJECT_LIST}
     )
+    pcap_set_build_options(${LIBRARY_NAME})
     target_include_directories(${LIBRARY_NAME} PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
         $<INSTALL_INTERFACE:include>
     )
     add_dependencies(${LIBRARY_NAME} SerializeTarget)
-    set_target_properties(${LIBRARY_NAME} PROPERTIES
-        COMPILE_DEFINITIONS BUILDING_PCAP)
+    target_compile_definitions(${LIBRARY_NAME} PRIVATE BUILDING_PCAP)
     #
     # No matter what the library is called - it might be called "wpcap"
     # in a Windows build - the symbol to define to indicate that we're
@@ -3260,13 +3270,13 @@ add_library(${LIBRARY_NAME}_static STATIC
     ${CMAKE_CURRENT_BINARY_DIR}/scanner.c
     ${PROJECT_EXTERNAL_OBJECT_LIST}
 )
+pcap_set_build_options(${LIBRARY_NAME}_static)
 target_include_directories(${LIBRARY_NAME}_static PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
     $<INSTALL_INTERFACE:include>
 )
 add_dependencies(${LIBRARY_NAME}_static SerializeTarget)
-set_target_properties(${LIBRARY_NAME}_static PROPERTIES
-    COMPILE_DEFINITIONS BUILDING_PCAP)
+target_compile_definitions(${LIBRARY_NAME}_static PRIVATE BUILDING_PCAP)
 
 if(WIN32)
     if(BUILD_SHARED_LIBS)
