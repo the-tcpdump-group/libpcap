@@ -1,6 +1,6 @@
 if(MSVC)
   file(GLOB PROJECT_SOURCE_LIST_WIN32_C ${pcap_SOURCE_DIR}/missing/getopt.c)
-  include_directories(${pcap_SOURCE_DIR}/missing)
+  list(APPEND PCAP_BUILD_INCLUDE_DIRS ${pcap_SOURCE_DIR}/missing)
 endif(MSVC)
 
 add_custom_target(testprogs)
@@ -8,6 +8,7 @@ add_custom_target(testprogs)
 macro(add_test_executable _executable)
   add_executable(${_executable} EXCLUDE_FROM_ALL
     ${_executable}.c test-util.c ${PROJECT_SOURCE_LIST_WIN32_C})
+  pcap_set_build_options(${_executable})
   if(NOT C_ADDITIONAL_FLAGS STREQUAL "")
     set_target_properties(${_executable} PROPERTIES
       COMPILE_FLAGS ${C_ADDITIONAL_FLAGS})
