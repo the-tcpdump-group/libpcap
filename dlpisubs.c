@@ -444,7 +444,7 @@ handle_nonexistent_dlpi_device(const char *ifname, char *errbuf)
 		/*
 		 * The name is too long, so it can't possibly exist.
 		 */
-		strlcpy(errbuf, "", PCAP_ERRBUF_SIZE);
+		pcapint_strlcpy(errbuf, "", PCAP_ERRBUF_SIZE);
 		return (PCAP_ERROR_NO_SUCH_DEVICE);
 	}
 
@@ -474,7 +474,7 @@ handle_nonexistent_dlpi_device(const char *ifname, char *errbuf)
 			 * macOS, *BSD, and Solaris return one of
 			 * those two errors if the device doesn't exist.
 			 */
-			strlcpy(errbuf, "", PCAP_ERRBUF_SIZE);
+			pcapint_strlcpy(errbuf, "", PCAP_ERRBUF_SIZE);
 			close(fd);
 			return (PCAP_ERROR_NO_SUCH_DEVICE);
 		}
