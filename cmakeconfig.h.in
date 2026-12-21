@@ -153,6 +153,9 @@
 /* Define to 1 if the system has the type 'struct ether_addr'. */
 #cmakedefine HAVE_STRUCT_ETHER_ADDR 1
 
+/* Define to 1 if the system has the type 'struct ifreq'. */
+#cmakedefine HAVE_STRUCT_IFREQ 1
+
 /* Define to 1 if 'msg_control' is a member of 'struct msghdr'. */
 #cmakedefine HAVE_STRUCT_MSGHDR_MSG_CONTROL 1
 
