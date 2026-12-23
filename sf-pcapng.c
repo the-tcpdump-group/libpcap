@@ -782,6 +782,8 @@ pcap_ng_check_header(const uint8_t *magic, FILE *fp, u_int precision,
 	bpf_u_int32 byte_order_magic;
 	struct block_header *bhdrp;
 	struct section_header_block *shbp;
+	struct block_trailer *btrlr;
+	bpf_u_int32 trailer_total_length;
 	pcap_t *p;
 	int swapped = 0;
 	struct pcap_ng_sf *ps;
@@ -881,6 +883,20 @@ pcap_ng_check_header(const uint8_t *magic, FILE *fp, u_int precision,
 	}
 
 	/*
+	 * Is the total length a multiple of 4?  read_block() checks
+	 * that for the blocks it reads, but we read the Section
+	 * Header Block here, so we have to check it ourselves.
+	 */
+	if ((total_length % 4) != 0) {
+		snprintf(errbuf, PCAP_ERRBUF_SIZE,
+		    "block in pcapng dump file has a length of %u that is not a multiple of 4",
+		    total_length);
+
+		*err = 1;
+		return (NULL);
+	}
+
+	/*
 	 * OK, this is a good pcapng file.
 	 * Allocate a pcap_t for it.
 	 */
@@ -958,6 +974,25 @@ pcap_ng_check_header(const uint8_t *magic, FILE *fp, u_int precision,
 	    total_length - (sizeof(magic_int) + sizeof(total_length) + sizeof(byte_order_magic)),
 	    1, errbuf) == -1)
 		goto fail;
+
+	/*
+	 * Check the total length in the block trailer against the
+	 * total length in the block header, as read_block() does for
+	 * the blocks it reads; don't just trust the first length we
+	 * saw.
+	 */
+	btrlr = (struct block_trailer *)(p->buffer + total_length -
+	    sizeof(struct block_trailer));
+	if (p->swapped)
+		trailer_total_length = PCAP_BSWAP_32(btrlr->total_length);
+	else
+		trailer_total_length = btrlr->total_length;
+	if (trailer_total_length != total_length) {
+		snprintf(errbuf, PCAP_ERRBUF_SIZE,
+		    "block total length in header %u and trailer %u don't match",
+		    total_length, trailer_total_length);
+		goto fail;
+	}
 
 	if (p->swapped) {
 		/*
