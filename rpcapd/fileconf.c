@@ -72,7 +72,7 @@ void fileconf_read(void)
 		num_active_clients = 0;
 		lineno = 0;
 
-		while (fgets(line, MAX_LINE, fp) != NULL)
+		for (;;)
 		{
 			size_t linelen;
 			char *ptr;
@@ -80,12 +80,31 @@ void fileconf_read(void)
 			size_t result;
 			size_t toklen;
 
+			//
+			// Place a non-NUL sentinel in the last byte fgets() can
+			// write so we can distinguish a line that filled the
+			// buffer from one truncated by an embedded NUL byte.
+			//
+			line[MAX_LINE - 1] = 'x';
+			if (fgets(line, MAX_LINE, fp) == NULL)
+				break;
+
 			lineno++;
 
 			linelen = strlen(line);
-			if (line[linelen - 1] != '\n')
+			if (linelen == 0 || line[linelen - 1] != '\n')
 			{
 				int c;
+				int filled = (line[MAX_LINE - 1] == '\0' &&
+				    line[MAX_LINE - 2] != '\n');
+
+				if (!filled && !feof(fp))
+				{
+					rpcapd_log(LOGPRIO_ERROR,
+					    "%s, line %u contains a NUL character",
+					    loadfile, lineno);
+					continue;
+				}
 
 				//
 				// Either the line doesn't fit in
@@ -97,13 +116,16 @@ void fileconf_read(void)
 				    "%s, line %u is longer than %u characters",
 				    loadfile, lineno, MAX_LINE);
 
-				//
-				// Eat characters until we get an NL.
-				//
-				while ((c = getc(fp)) != '\n')
+				if (filled)
 				{
-					if (c == EOF)
-						goto done;
+					//
+					// Eat characters until we get an NL.
+					//
+					while ((c = getc(fp)) != '\n')
+					{
+						if (c == EOF)
+							goto done;
+					}
 				}
 
 				//
