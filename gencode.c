@@ -676,6 +676,7 @@ struct _compiler_state {
 	 * If too many registers are alloc'd, the allocator punts.
 	 */
 	int regused[BPF_MEMWORDS];
+	int regused_ever[BPF_MEMWORDS];
 	int curreg;
 
 	/*
@@ -739,6 +740,7 @@ static int init_linktype(compiler_state_t *, pcap_t *);
 
 static void init_regs(compiler_state_t *);
 static int alloc_reg(compiler_state_t *);
+static int alloc_reg_preamble(compiler_state_t *);
 static int guard_reg(compiler_state_t *, const int);
 static void free_reg(compiler_state_t *, int);
 static struct arth *new_arth(compiler_state_t *);
@@ -3969,7 +3971,7 @@ insert_compute_vloffsets(compiler_state_t *cstate, struct block *b)
 	 * header and we need it, do it now. */
 	if (cstate->off_linkpl.reg != -1 && cstate->off_linkhdr.is_variable &&
 	    cstate->off_linkhdr.reg == -1)
-		cstate->off_linkhdr.reg = alloc_reg(cstate);
+		cstate->off_linkhdr.reg = alloc_reg_preamble(cstate);
 
 	/*
 	 * For link-layer types that have a variable-length header
@@ -4037,9 +4039,9 @@ insert_compute_vloffsets(compiler_state_t *cstate, struct block *b)
 	 */
 	if (s == NULL && cstate->is_vlan_vloffset) {
 		if (cstate->off_linkpl.reg == -1)
-			cstate->off_linkpl.reg = alloc_reg(cstate);
+			cstate->off_linkpl.reg = alloc_reg_preamble(cstate);
 		if (cstate->off_linktype.reg == -1)
-			cstate->off_linktype.reg = alloc_reg(cstate);
+			cstate->off_linktype.reg = alloc_reg_preamble(cstate);
 
 		s = NEW_STMT_LD_IMM(cstate, 0);
 		sappend(s, NEW_STMT_ST_M(cstate, cstate->off_linkpl.reg));
@@ -4078,7 +4080,7 @@ gen_abs_offset_varpart(compiler_state_t *cstate, bpf_abs_offset *off)
 			 * variable part of the offset of the link-layer
 			 * header; allocate one.
 			 */
-			off->reg = alloc_reg(cstate);
+			off->reg = alloc_reg_preamble(cstate);
 		}
 
 		/*
@@ -8108,6 +8110,7 @@ init_regs(compiler_state_t *cstate)
 {
 	cstate->curreg = 0;
 	memset(cstate->regused, 0, sizeof cstate->regused);
+	memset(cstate->regused_ever, 0, sizeof cstate->regused_ever);
 }
 
 /*
@@ -8123,6 +8126,33 @@ alloc_reg(compiler_state_t *cstate)
 			cstate->curreg = (cstate->curreg + 1) % BPF_MEMWORDS;
 		else {
 			cstate->regused[cstate->curreg] = 1;
+			cstate->regused_ever[cstate->curreg] = 1;
+			return cstate->curreg;
+		}
+	}
+	bpf_error(cstate, "too many registers needed to evaluate expression");
+	/*NOTREACHED*/
+}
+
+/*
+ * Return the next free register that has never been allocated before.
+ * Variable-length header offsets are computed once in the program
+ * preamble (see insert_compute_vloffsets()) and need to remain valid
+ * until the end of the program, so such a register cannot reuse a
+ * register that an already generated arithmetic expression writes to.
+ */
+static int
+alloc_reg_preamble(compiler_state_t *cstate)
+{
+	int n = BPF_MEMWORDS;
+
+	while (--n >= 0) {
+		if (cstate->regused[cstate->curreg] ||
+		    cstate->regused_ever[cstate->curreg])
+			cstate->curreg = (cstate->curreg + 1) % BPF_MEMWORDS;
+		else {
+			cstate->regused[cstate->curreg] = 1;
+			cstate->regused_ever[cstate->curreg] = 1;
 			return cstate->curreg;
 		}
 	}
@@ -8921,7 +8951,7 @@ gen_vlan_vloffset_add(compiler_state_t *cstate, bpf_abs_offset *off,
 	if (!off->is_variable)
 		off->is_variable = 1;
 	if (off->reg == -1)
-		off->reg = alloc_reg(cstate);
+		off->reg = alloc_reg_preamble(cstate);
 
 	sappend(s, NEW_STMT_LD_M(cstate, off->reg));
 	sappend(s, NEW_STMT_ADD_K(cstate, v));

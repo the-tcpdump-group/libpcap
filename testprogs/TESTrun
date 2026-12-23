@@ -609,6 +609,129 @@ my @filter_accept_blocks = (
 			(008) ret      #200
 			',
 	}, # len_le_200
+	# A variable-length link-layer header offset is computed in the
+	# program preamble, so an arithmetic expression before the first
+	# link-layer header access must not reuse the register allocated
+	# for that offset.  See issue #1192.
+	{
+		name => 'len_before_multicast_IEEE802_11_RADIO',
+		DLT => 'IEEE802_11_RADIO',
+		aliases => ['len < 250 and multicast'],
+		opt => '
+			(000) ldb      [3]
+			(001) lsh      #8
+			(002) tax
+			(003) ldb      [2]
+			(004) or       x
+			(005) st       M[2]
+			(006) ld       #pktlen
+			(007) jge      #0xfa            jt 19	jf 8
+			(008) ldx      M[2]
+			(009) ldb      [x + 0]
+			(010) jset     #0x4             jt 19	jf 11
+			(011) jset     #0x8             jt 12	jf 16
+			(012) ldb      [x + 1]
+			(013) jset     #0x1             jt 14	jf 16
+			(014) ldb      [x + 16]
+			(015) jset     #0x1             jt 18	jf 19
+			(016) ldb      [x + 4]
+			(017) jset     #0x1             jt 18	jf 19
+			(018) ret      #262144
+			(019) ret      #0
+			',
+		unopt => '
+			(000) ldb      [3]
+			(001) lsh      #8
+			(002) tax
+			(003) ldb      [2]
+			(004) or       x
+			(005) st       M[2]
+			(006) tax
+			(007) ld       #pktlen
+			(008) st       M[0]
+			(009) ld       #0xfa
+			(010) st       M[1]
+			(011) ldx      M[1]
+			(012) ld       M[0]
+			(013) jge      x                jt 39	jf 14
+			(014) ldx      M[2]
+			(015) ldb      [x + 0]
+			(016) jset     #0x4             jt 39	jf 17
+			(017) ldx      M[2]
+			(018) ldb      [x + 0]
+			(019) jset     #0x8             jt 23	jf 20
+			(020) ldx      M[2]
+			(021) ldb      [x + 4]
+			(022) jset     #0x1             jt 38	jf 23
+			(023) ldx      M[2]
+			(024) ldb      [x + 0]
+			(025) jset     #0x8             jt 26	jf 39
+			(026) ldx      M[2]
+			(027) ldb      [x + 1]
+			(028) jset     #0x1             jt 32	jf 29
+			(029) ldx      M[2]
+			(030) ldb      [x + 4]
+			(031) jset     #0x1             jt 38	jf 32
+			(032) ldx      M[2]
+			(033) ldb      [x + 1]
+			(034) jset     #0x1             jt 35	jf 39
+			(035) ldx      M[2]
+			(036) ldb      [x + 16]
+			(037) jset     #0x1             jt 38	jf 39
+			(038) ret      #262144
+			(039) ret      #0
+			',
+	}, # len_before_multicast_IEEE802_11_RADIO
+	# Same as above with a redundant arithmetic relation before a
+	# 802.11 subtype test (the original issue #1192 expression).
+	{
+		name => 'arth_before_wlan_subtype_IEEE802_11_RADIO',
+		DLT => 'IEEE802_11_RADIO',
+		aliases => ['2 * 2 == 4 and wlan subtype probe-req'],
+		opt => '
+			(000) ldb      [3]
+			(001) lsh      #8
+			(002) tax
+			(003) ldb      [2]
+			(004) or       x
+			(005) st       M[3]
+			(006) ld       #0x4
+			(007) ldx      M[3]
+			(008) ldb      [x + 0]
+			(009) and      #0xfc
+			(010) jeq      #0x40            jt 11	jf 12
+			(011) ret      #262144
+			(012) ret      #0
+			',
+		unopt => '
+			(000) ldb      [3]
+			(001) lsh      #8
+			(002) tax
+			(003) ldb      [2]
+			(004) or       x
+			(005) st       M[3]
+			(006) tax
+			(007) ld       #0x2
+			(008) st       M[0]
+			(009) ld       #0x2
+			(010) st       M[1]
+			(011) ldx      M[1]
+			(012) ld       M[0]
+			(013) mul      x
+			(014) st       M[1]
+			(015) ld       #0x4
+			(016) st       M[2]
+			(017) ldx      M[2]
+			(018) ld       M[1]
+			(019) jeq      x                jt 20	jf 25
+			(020) ldx      M[3]
+			(021) ldb      [x + 0]
+			(022) and      #0xfc
+			(023) jeq      #0x40            jt 24	jf 25
+			(024) ret      #262144
+			(025) ret      #0
+			',
+	}, # arth_before_wlan_subtype_IEEE802_11_RADIO
 
 	#---------- gen_load_internal(), the OR_PACKET-like code path
 	{
@@ -30433,6 +30556,18 @@ my @filter_apply_blocks = (
 		savefile => 'http_PPI.pcap',
 		expr => 'wlan dir nods',
 		results => [0, 65535, 0, 65535, 0],
+	},
+	{
+		name => 'len_before_wlan_type_on_wpa_induction',
+		savefile => 'wpa-Induction.pcap',
+		expr => 'len < 200 and wlan type data',
+		results => [65535, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+	},
+	{
+		name => 'len_before_wlan_subtype_on_wpa2linkup',
+		savefile => 'wpa2linkuppassphraseiswireshark.pcap',
+		expr => 'len < 200 and wlan subtype probe-req',
+		results => [0, 65536, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
 	},
 	{
 		name => 'iso_proto_isis_EN10MB',
