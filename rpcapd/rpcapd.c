@@ -852,13 +852,17 @@ static void main_reap_children(int sign _U_)
 {
 	pid_t pid;
 	int exitstat;
+	int saved_errno = errno;
 
 	// Reap all child processes that have exited.
 	// For reference, Stevens, pg 128
+	// waitpid() may set errno; restore it so the interrupted code sees its own value.
+	// Do not call rpcapd_log() here: it is not async-signal-safe.
 
 	while ((pid = waitpid(-1, &exitstat, WNOHANG)) > 0)
-		rpcapd_log(LOGPRIO_DEBUG, "Child terminated");
+		;
 
+	errno = saved_errno;
 	return;
 }
 #endif
