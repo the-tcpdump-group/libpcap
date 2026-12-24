@@ -10,7 +10,7 @@ matrix:
   fast_finish: true
 
 install:
-  - choco install winflexbison
+  - winget install -e --id WinFlexBison.win_flex_bison
   - win_flex --version
   - win_bison --version
   - appveyor DownloadFile https://npcap.com/dist/npcap-sdk-1.17.zip
