@@ -189,7 +189,18 @@ a null pointer,
 a pointer to a
 .B "struct sockaddr"
 that contains the netmask corresponding to the address pointed to by
-.B addr
+.BR addr ;
+if the operating system returns a truncated
+.B AF_INET
+or
+.B AF_INET6
+netmask with trailing zero bytes omitted,
+.BR pcap_findalldevs ()
+zero-pads it to the full size of
+.B "struct sockaddr_in"
+or
+.BR "struct sockaddr_in6" ,
+respectively
 .TP
 .B broadaddr
 if not
