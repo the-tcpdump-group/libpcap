@@ -62,6 +62,7 @@
 #endif /* _WIN32 */
 
 #include <stdio.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
@@ -732,14 +733,52 @@ pcap_findalldevs(pcap_if_t **alldevsp, char *errbuf)
 	return (0);
 }
 
+static size_t
+sockaddr_min_size(int sa_family)
+{
+	switch (sa_family) {
+	case AF_INET:
+		return (sizeof(struct sockaddr_in));
+#ifdef AF_INET6
+	case AF_INET6:
+		return (sizeof(struct sockaddr_in6));
+#endif
+	default:
+		return (0);
+	}
+}
+
 static struct sockaddr *
-dup_sockaddr(struct sockaddr *sa, size_t sa_length)
+dup_sockaddr(struct sockaddr *sa, size_t sa_length, int fallback_family)
 {
 	struct sockaddr *newsa;
+	int family = fallback_family;
+	size_t min_size, alloc_size;
 
-	if ((newsa = malloc(sa_length)) == NULL)
+	if (sa_length >= offsetof(struct sockaddr, sa_family) + sizeof(sa->sa_family) &&
+	    sa->sa_family != AF_UNSPEC)
+		family = sa->sa_family;
+
+	min_size = sockaddr_min_size(family);
+	alloc_size = (sa_length < min_size) ? min_size : sa_length;
+
+	if ((newsa = malloc(alloc_size)) == NULL)
 		return (NULL);
-	return (memcpy(newsa, sa, sa_length));
+	memcpy(newsa, sa, sa_length);
+	if (alloc_size > sa_length) {
+		/*
+		 * Some OSes (e.g., OpenBSD and macOS) return truncated
+		 * sockaddr structures for netmasks with trailing zero bytes
+		 * omitted.  Zero-pad to the full structure size so callers
+		 * casting to struct sockaddr_in / struct sockaddr_in6 do not
+		 * read past the allocated buffer.
+		 */
+		memset((char *)newsa + sa_length, 0, alloc_size - sa_length);
+#ifdef HAVE_STRUCT_SOCKADDR_SA_LEN
+		newsa->sa_len = (unsigned char)alloc_size;
+#endif
+	}
+	return (newsa);
 }
 
 /*
@@ -1099,6 +1138,11 @@ pcapint_add_addr_to_dev(pcap_if_t *curdev,
     char *errbuf)
 {
 	pcap_addr_t *curaddr, *prevaddr, *nextaddr;
+	int addr_family = AF_UNSPEC;
+
+	if (addr != NULL &&
+	    addr_size >= offsetof(struct sockaddr, sa_family) + sizeof(addr->sa_family))
+		addr_family = addr->sa_family;
 
 	/*
 	 * Allocate the new entry and fill it in.
@@ -1112,7 +1156,7 @@ pcapint_add_addr_to_dev(pcap_if_t *curdev,
 
 	curaddr->next = NULL;
 	if (addr != NULL && addr_size != 0) {
-		curaddr->addr = (struct sockaddr *)dup_sockaddr(addr, addr_size);
+		curaddr->addr = (struct sockaddr *)dup_sockaddr(addr, addr_size, AF_UNSPEC);
 		if (curaddr->addr == NULL) {
 			pcapint_fmt_errmsg_for_errno(errbuf, PCAP_ERRBUF_SIZE,
 			    errno, "malloc");
@@ -1123,7 +1167,7 @@ pcapint_add_addr_to_dev(pcap_if_t *curdev,
 		curaddr->addr = NULL;
 
 	if (netmask != NULL && netmask_size != 0) {
-		curaddr->netmask = (struct sockaddr *)dup_sockaddr(netmask, netmask_size);
+		curaddr->netmask = (struct sockaddr *)dup_sockaddr(netmask, netmask_size, addr_family);
 		if (curaddr->netmask == NULL) {
 			pcapint_fmt_errmsg_for_errno(errbuf, PCAP_ERRBUF_SIZE,
 			    errno, "malloc");
@@ -1136,7 +1180,7 @@ pcapint_add_addr_to_dev(pcap_if_t *curdev,
 		curaddr->netmask = NULL;
 
 	if (broadaddr != NULL && broadaddr_size != 0) {
-		curaddr->broadaddr = (struct sockaddr *)dup_sockaddr(broadaddr, broadaddr_size);
+		curaddr->broadaddr = (struct sockaddr *)dup_sockaddr(broadaddr, broadaddr_size, addr_family);
 		if (curaddr->broadaddr == NULL) {
 			pcapint_fmt_errmsg_for_errno(errbuf, PCAP_ERRBUF_SIZE,
 			    errno, "malloc");
@@ -1151,7 +1195,7 @@ pcapint_add_addr_to_dev(pcap_if_t *curdev,
 		curaddr->broadaddr = NULL;
 
 	if (dstaddr != NULL && dstaddr_size != 0) {
-		curaddr->dstaddr = (struct sockaddr *)dup_sockaddr(dstaddr, dstaddr_size);
+		curaddr->dstaddr = (struct sockaddr *)dup_sockaddr(dstaddr, dstaddr_size, addr_family);
 		if (curaddr->dstaddr == NULL) {
 			pcapint_fmt_errmsg_for_errno(errbuf, PCAP_ERRBUF_SIZE,
 			    errno, "malloc");
