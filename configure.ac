@@ -1357,6 +1357,13 @@ AC_CHECK_TYPES(socklen_t,,,
 	#include <sys/socket.h>
     ])
 
+# Check for struct ifreq
+AC_CHECK_TYPES([struct ifreq], [], [], [[
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <net/if.h>
+]])
+
 # Check for Endace DAG card support.
 AC_ARG_WITH([dag],
 AS_HELP_STRING([--with-dag@<:@=DIR@:>@],[include Endace DAG support (located in directory DIR, if supplied).  @<:@default=yes, if present@:>@]),

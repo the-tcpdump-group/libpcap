@@ -101,6 +101,10 @@
 #include "os-proto.h"
 #endif
 
+#ifdef HAVE_STRUCT_IFREQ
+#include <net/if.h>
+#endif
+
 #if defined(__hpux)
   /*
    * HP-UX has a /dev/dlpi device; you open it and set the PPA of the actual

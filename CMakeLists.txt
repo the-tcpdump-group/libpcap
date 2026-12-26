@@ -699,6 +699,7 @@ endif()
 include(CheckIncludeFiles)
 include(CheckStructHasMember)
 include(CheckTypeSize)
+include(CheckCSourceCompiles)
 
 #
 # Tests are a bit expensive with Visual Studio on Windows, so, on
@@ -716,6 +717,17 @@ if(NOT WIN32)
     check_include_file(netinet/if_ether.h HAVE_NETINET_IF_ETHER_H)
 endif(NOT WIN32)
 check_include_file(sysexits.h HAVE_SYSEXITS_H)
+
+check_c_source_compiles("
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <net/if.h>
+int main(void) {
+    struct ifreq ifr;
+    (void)ifr;
+    return 0;
+}
+" HAVE_STRUCT_IFREQ)
 
 #
 # Check for various system functions.  These are not compiler builtins, so it
