@@ -1342,9 +1342,14 @@ int sock_send(PCAP_SOCKET sock, SSL *ssl _U_NOSSL_, const char *buffer,
  * \warning In case of 'checkonly', be carefully to call this function *before* copying
  * the data into the buffer. Otherwise, the control about the buffer overflow is useless.
  */
-int sock_bufferize(const void *data, int size, char *outbuf, int *offset, int totsize, int checkonly, char *errbuf, int errbuflen)
+int
+sock_bufferize(const void *data, size_t size, char *outbuf, unsigned *offset,
+    size_t totsize, int checkonly, char *errbuf, int errbuflen)
 {
-	if ((*offset + size) > totsize)
+	/*
+	 * Make sure we don't overflow the buffer.
+	 */
+	if (size > totsize || *offset > totsize - size)
 	{
 		if (errbuf)
 			snprintf(errbuf, errbuflen, "Not enough space in the temporary send buffer.");
@@ -1660,7 +1665,7 @@ int sock_recv_dgram(PCAP_SOCKET sock, SSL *ssl _U_NOSSL_, void *buffer,
  * \return '0' if everything is fine, '-1' if some errors occurred.
  * The error message is returned in the 'errbuf' variable.
  */
-int sock_discard(PCAP_SOCKET sock, SSL *ssl, int size, char *errbuf,
+int sock_discard(PCAP_SOCKET sock, SSL *ssl, size_t size, char *errbuf,
     int errbuflen)
 {
 #define TEMP_BUF_SIZE 32768
@@ -1689,7 +1694,7 @@ int sock_discard(PCAP_SOCKET sock, SSL *ssl, int size, char *errbuf,
 	 */
 	if (size)
 	{
-		if (sock_recv(sock, ssl, buffer, size, SOCK_RECEIVEALL_YES, errbuf, errbuflen) == -1)
+		if (sock_recv(sock, ssl, buffer, (int)size, SOCK_RECEIVEALL_YES, errbuf, errbuflen) == -1)
 			return -1;
 	}
 

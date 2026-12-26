@@ -82,7 +82,7 @@ int
 rpcap_senderror(PCAP_SOCKET sock, SSL *ssl, uint8_t ver, unsigned short errcode, const char *error, char *errbuf)
 {
 	char sendbuf[RPCAP_NETBUF_SIZE];	/* temporary buffer in which data to be sent is buffered */
-	int sendbufidx = 0;			/* index which keeps the number of bytes currently buffered */
+	unsigned sendbufidx = 0;		/* index which keeps the number of bytes currently buffered */
 	uint16_t length;
 
 	length = (uint16_t)strlen(error);
