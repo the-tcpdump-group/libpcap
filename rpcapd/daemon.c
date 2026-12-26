@@ -1223,7 +1223,7 @@ daemon_msg_auth_req(struct daemon_slpars *pars, uint32_t plen)
 	int status;
 	struct rpcap_auth auth;			// RPCAP authentication header
 	char sendbuf[RPCAP_NETBUF_SIZE];	// temporary buffer in which data to be sent is buffered
-	int sendbufidx = 0;			// index which keeps the number of bytes currently buffered
+	unsigned sendbufidx = 0;		// index which keeps the number of bytes currently buffered
 	struct rpcap_authreply *authreply;	// authentication reply message
 
 	status = rpcapd_recv(pars->sockctrl, pars->ssl, (char *) &auth, sizeof(struct rpcap_auth), &plen, errmsgbuf);
@@ -1605,7 +1605,7 @@ daemon_msg_findallif_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen)
 	char errbuf[PCAP_ERRBUF_SIZE];		// buffer for network errors
 	char errmsgbuf[PCAP_ERRBUF_SIZE];	// buffer for errors to send to the client
 	char sendbuf[RPCAP_NETBUF_SIZE];	// temporary buffer in which data to be sent is buffered
-	int sendbufidx = 0;			// index which keeps the number of bytes currently buffered
+	unsigned sendbufidx = 0;		// index which keeps the number of bytes currently buffered
 	pcap_if_t *alldevs = NULL;		// pointer to the header of the interface chain
 	pcap_if_t *d;				// temp pointer needed to scan the interface chain
 	struct pcap_addr *address;		// pcap structure that keeps a network address of an interface
@@ -1852,7 +1852,7 @@ daemon_msg_open_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 	pcap_t *fp;				// pcap_t main variable
 	int nread;
 	char sendbuf[RPCAP_NETBUF_SIZE];	// temporary buffer in which data to be sent is buffered
-	int sendbufidx = 0;			// index which keeps the number of bytes currently buffered
+	unsigned sendbufidx = 0;		// index which keeps the number of bytes currently buffered
 	struct rpcap_openreply *openreply;	// open reply message
 
 	if (plen > sourcelen - 1)
@@ -1957,7 +1957,7 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 	struct session *session = NULL;		// saves state of session
 	int status;
 	char sendbuf[RPCAP_NETBUF_SIZE];	// temporary buffer in which data to be sent is buffered
-	int sendbufidx = 0;			// index which keeps the number of bytes currently buffered
+	unsigned sendbufidx = 0;		// index which keeps the number of bytes currently buffered
 
 	// socket-related variables
 	struct addrinfo hints;			// temp, needed to open a socket connection
@@ -2537,7 +2537,7 @@ daemon_msg_stats_req(uint8_t ver, struct daemon_slpars *pars,
 	char errbuf[PCAP_ERRBUF_SIZE];		// buffer for network errors
 	char errmsgbuf[PCAP_ERRBUF_SIZE];	// buffer for errors to send to the client
 	char sendbuf[RPCAP_NETBUF_SIZE];	// temporary buffer in which data to be sent is buffered
-	int sendbufidx = 0;			// index which keeps the number of bytes currently buffered
+	unsigned sendbufidx = 0;		// index which keeps the number of bytes currently buffered
 	struct rpcap_stats *netstats;		// statistics sent on the network
 
 	// Checks that the header does not contain other data; if so, discard it
@@ -2614,7 +2614,7 @@ daemon_thrdatamain(void *ptr)
 	u_char *pkt_data;					// pointer to the buffer that contains the current packet
 	size_t sendbufsize;			// size for the send buffer
 	char *sendbuf;						// temporary buffer in which data to be sent is buffered
-	int sendbufidx;						// index which keeps the number of bytes currently buffered
+	unsigned sendbufidx;			// index which keeps the number of bytes currently buffered
 	int status;
 #ifndef _WIN32
 	sigset_t sigusr1;			// signal set with just SIGUSR1

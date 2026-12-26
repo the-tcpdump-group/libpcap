@@ -163,7 +163,7 @@ struct pcap_rpcap {
  *                                                  *
  ****************************************************/
 static struct pcap_stat *rpcap_stats_rpcap(pcap_t *p, struct pcap_stat *ps, int mode);
-static int pcap_pack_bpffilter(pcap_t *fp, char *sendbuf, int *sendbufidx, struct bpf_program *prog);
+static int pcap_pack_bpffilter(pcap_t *fp, char *sendbuf, unsigned *sendbufidx, struct bpf_program *prog);
 static int pcap_createfilter_norpcappkt(pcap_t *fp, struct bpf_program *prog);
 static int pcap_updatefilter_remote(pcap_t *fp, struct bpf_program *prog);
 static void pcap_save_current_filter_rpcap(pcap_t *fp, const char *filter);
@@ -1154,7 +1154,7 @@ static int pcap_startcapture_remote(pcap_t *fp)
 {
 	struct pcap_rpcap *pr = fp->priv;	/* structure used when doing a remote live capture */
 	char sendbuf[RPCAP_NETBUF_SIZE];	/* temporary buffer in which data to be sent is buffered */
-	int sendbufidx = 0;			/* index which keeps the number of bytes currently buffered */
+	unsigned sendbufidx = 0;		/* index which keeps the number of bytes currently buffered */
 	uint16_t portdata = 0;			/* temp variable needed to keep the network port for the data connection */
 	uint32_t plen;
 	int active = 0;				/* '1' if we're in active mode */
@@ -1626,7 +1626,9 @@ error_nodiscard:
  * \return '0' if everything is fine, '-1' otherwise. The error message (if one)
  * is returned into the 'errbuf' field of the pcap_t structure.
  */
-static int pcap_pack_bpffilter(pcap_t *fp, char *sendbuf, int *sendbufidx, struct bpf_program *prog)
+static int
+pcap_pack_bpffilter(pcap_t *fp, char *sendbuf, unsigned *sendbufidx,
+    struct bpf_program *prog)
 {
 	struct rpcap_filter *filter;
 	struct rpcap_filterbpf_insn *insn;
@@ -1701,7 +1703,7 @@ static int pcap_updatefilter_remote(pcap_t *fp, struct bpf_program *prog)
 {
 	struct pcap_rpcap *pr = fp->priv;	/* structure used when doing a remote live capture */
 	char sendbuf[RPCAP_NETBUF_SIZE];	/* temporary buffer in which data to be sent is buffered */
-	int sendbufidx = 0;			/* index which keeps the number of bytes currently buffered */
+	unsigned sendbufidx = 0;		/* index which keeps the number of bytes currently buffered */
 	struct rpcap_header header;		/* To keep the reply message */
 
 	if (sock_bufferize(NULL, sizeof(struct rpcap_header), NULL, &sendbufidx,
@@ -1937,7 +1939,7 @@ static int pcap_setsampling_remote(pcap_t *fp)
 {
 	struct pcap_rpcap *pr = fp->priv;	/* structure used when doing a remote live capture */
 	char sendbuf[RPCAP_NETBUF_SIZE];/* temporary buffer in which data to be sent is buffered */
-	int sendbufidx = 0;			/* index which keeps the number of bytes currently buffered */
+	unsigned sendbufidx = 0;		/* index which keeps the number of bytes currently buffered */
 	struct rpcap_header header;		/* To keep the reply message */
 	struct rpcap_sampling *sampling_pars;	/* Structure that is needed to send sampling parameters to the remote host */
 
@@ -2045,7 +2047,7 @@ static int rpcap_doauth(PCAP_SOCKET sockctrl, SSL *ssl, uint8_t *ver,
     int *byte_swapped, struct pcap_rmtauth *auth, char *errbuf)
 {
 	char sendbuf[RPCAP_NETBUF_SIZE];	/* temporary buffer in which data that has to be sent is buffered */
-	int sendbufidx = 0;			/* index which keeps the number of bytes currently buffered */
+	unsigned sendbufidx = 0;		/* index which keeps the number of bytes currently buffered */
 	uint16_t length;			/* length of the payload of this message */
 	struct rpcap_auth *rpauth;
 	uint16_t auth_type;
@@ -2616,7 +2618,7 @@ pcap_t *pcap_open_rpcap(const char *source, int snaplen, int flags, int read_tim
 	int active;
 	uint32_t plen;
 	char sendbuf[RPCAP_NETBUF_SIZE];	/* temporary buffer in which data to be sent is buffered */
-	int sendbufidx = 0;			/* index which keeps the number of bytes currently buffered */
+	unsigned sendbufidx = 0;		/* index which keeps the number of bytes currently buffered */
 
 	/* RPCAP-related variables */
 	struct rpcap_header header;		/* header of the RPCAP packet */
