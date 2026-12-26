@@ -370,6 +370,7 @@ EXTRA_DIST = \
 	testprogs/nonblocktest.c \
 	testprogs/opendeadtest.c \
 	testprogs/opentest.c \
+	testprogs/pcapngtstampstest.c \
 	testprogs/reactivatetest.c \
 	testprogs/readtest.c \
 	testprogs/selpolltest.c \
@@ -767,6 +768,7 @@ distclean: clean
 	(cd testprogs && $(MAKE) distclean)
 
 check: testprogs
+	./testprogs/pcapngtstampstest
 	LANG=C $(PERL) $(srcdir)/testprogs/TESTrun
 
 extags: $(TAGFILES)

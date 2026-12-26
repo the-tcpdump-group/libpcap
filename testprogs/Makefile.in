@@ -85,6 +85,7 @@ SRC = @VALGRINDTEST_SRC@ \
 	findalldevstest.c \
 	opendeadtest.c \
 	opentest.c \
+	pcapngtstampstest.c \
 	nonblocktest.c \
 	reactivatetest.c \
 	readtest.c \
@@ -167,6 +168,10 @@ reactivatetest: $(srcdir)/reactivatetest.c $(srcdir)/test-util.c ../libpcap.a
 	$(CC) $(FULL_CFLAGS) -I. -L. -o $@ \
 	    $(srcdir)/test-util.c \
 	    $(srcdir)/reactivatetest.c ../libpcap.a $(LIBS)
+
+pcapngtstampstest: $(srcdir)/pcapngtstampstest.c ../libpcap.a
+	$(CC) $(FULL_CFLAGS) -I. -L. -o $@ $(srcdir)/pcapngtstampstest.c \
+	    ../libpcap.a $(LIBS)
 
 readtest: $(srcdir)/readtest.c $(srcdir)/test-util.c ../libpcap.a
 	$(CC) $(FULL_CFLAGS) -I. -L. -o $@ $(srcdir)/readtest.c \
