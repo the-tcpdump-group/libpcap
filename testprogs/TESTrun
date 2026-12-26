@@ -97,6 +97,7 @@ use constant {
 	# Likewise, EX_NOINPUT if pcap_open_offline() has failed.
 	EX_NOINPUT => 66,
 	EX_OSFILE => 72,
+	EX_CANTCREAT => 73,
 };
 
 # In some environments a hostname that -- intentionally for the purposes of a
@@ -121,6 +122,7 @@ my %testprog = (
 	enumeratetest => 'ENUMERATETEST_BIN',
 	fcodetest => 'FCODETEST_BIN',
 	readtest => 'READTEST_BIN',
+	dumpopentest => 'DUMPOPENTEST_BIN',
 );
 my %testprog_bin;
 
@@ -420,6 +422,10 @@ sub skip_igrp88 () {
         skip_os ('nto') ||
         skip_os ('midnightbsd') ||
         skip_os ('dragonfly');
+}
+
+sub skip_no_dev_full () {
+	return -e '/dev/full' ? '' : 'no /dev/full'
 }
 
 # Dedent, then discard all empty lines, then ensure every remaining line ends
@@ -37743,6 +37749,50 @@ my @read_reject_tests = (
 	},
 );
 
+my @dumpopen_reject_tests = (
+	{
+		name => 'nonexistent_dlt',
+		DLT => 'NONEXISTENT',
+		outfile => '/dev/null',
+		errcode => EX_USAGE,
+		errstr => 'invalid linktype "NONEXISTENT" (not a valid linktype and not a valid number)'
+	},
+	{
+		name => 'negative_dlt',
+		DLT => '-1',
+		outfile => '/dev/null',
+		errcode => EX_CANTCREAT,
+		errstr => 'dumpopentest: failed opening output with pcap_dump_open: /dev/null: link-layer type -1 isn\'t supported in savefiles'
+	},
+	{
+		name => 'oversize_dlt',
+		DLT => '65536',
+		outfile => '/dev/null',
+		errcode => EX_CANTCREAT,
+		errstr => 'dumpopentest: failed opening output with pcap_dump_open: /dev/null: link-layer type 65536 isn\'t supported in savefiles'
+	},
+	{
+		name => 'unsupported_dlt',
+		DLT => '65000',
+		outfile => '/dev/null',
+		errcode => EX_CANTCREAT,
+		errstr => 'dumpopentest: failed opening output with pcap_dump_open: /dev/null: link-layer type 65000 isn\'t supported in savefiles'
+	},
+	{
+		# This should never report that the FILE * is closed, but
+		# but bug #1781 means it is, in this case. This entry
+		# will be changed after the fix for that bug is checked
+		# in.
+		name => 'write_out_of_space',
+		skip => skip_no_dev_full(),
+		DLT => 'EN10MB',
+		outfile => '/dev/full',
+		openroutine => 'fopen',
+		errcode => EX_CANTCREAT,
+		errstr => 'dumpopentest: failed opening output with pcap_dump_fopen() (FILE * closed): Can\'t write to stream: No space left on device'
+	},
+);
+
 sub accept_test_label (@) {
 	return join '_', ('accept', @_);
 }
@@ -37998,6 +38048,18 @@ sub common_readtest_args ($) {
 	);
 }
 
+sub common_dumpopentest_args ($) {
+	my $test = shift;
+	my @args = ($testprog_bin{dumpopentest});
+	push @args, ('-s', $test->{snaplen}) if defined $test->{snaplen};
+	push @args, ('-o', $test->{openroutine}) if defined $test->{openroutine};
+	push @args, ('--');	# the DLT might be a negative number;
+				# make sure it's not parsed as a flag
+	push @args, ($test->{DLT});
+	push @args, ($test->{outfile});
+	return @args;
+}
+
 sub run_filter_accept_test ($) {
 	my $test = shift;
 	my @args = common_filtertest_args $test;
@@ -38122,6 +38184,23 @@ sub run_read_reject_test ($) {
 		$test->{errcode},
 		$test->{errstr},
 		common_readtest_args $test;
+}
+
+sub run_dumpopen_accept_test ($) {
+	my $test = shift;
+	return run_generic_accept_test
+		$test->{expected},
+		common_dumpopentest_args $test;
+}
+
+sub run_dumpopen_reject_test ($) {
+	my $test = shift;
+
+	return run_generic_reject_test
+		$test_timeout,
+		$test->{errcode},
+		$test->{errstr},
+		common_dumpopentest_args $test;
 }
 
 sub detect_testprog ($$) {
@@ -38471,6 +38550,32 @@ foreach my $test (@read_reject_tests) {
 		label => $label,
 		func => \&run_read_reject_test,
 		savefile => 'read/' . $test->{savefile},
+		errcode => $test->{errcode},
+		errstr => $test->{errstr},
+	};
+}
+
+foreach my $test (@dumpopen_reject_tests) {
+	my $descr = 'dumpopen reject test';
+	validate_generic_reject_test $descr, $test;
+	assert_exists $descr, $test, 'errcode';
+	assert_nonempty_strings $descr, $test, 'DLT', 'outfile';
+	my $label = reject_test_label 'dumpopen', $test->{name};
+	next if defined $only_one && $only_one ne $label;
+	if (defined $test->{skip} && $test->{skip} ne '') {
+		push @ready_to_run, {
+			label => $label,
+			func => \&run_skip_test,
+			skip => $print_skipped ? $test->{skip} : '',
+		};
+		next;
+	}
+	push @ready_to_run, {
+		label => $label,
+		func => \&run_dumpopen_reject_test,
+		DLT => $test->{DLT},
+		outfile => $test->{outfile},
+		openroutine => $test->{openroutine},
 		errcode => $test->{errcode},
 		errstr => $test->{errstr},
 	};
