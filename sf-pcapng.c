@@ -26,6 +26,7 @@
 #include <pcap/pcap-inttypes.h>
 
 #include <errno.h>
+#include <limits.h>
 #include <memory.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -189,8 +190,7 @@ typedef enum {
 	PASS_THROUGH,
 	SCALE_UP_DEC,
 	SCALE_DOWN_DEC,
-	SCALE_UP_BIN,
-	SCALE_DOWN_BIN
+	SCALE_BIN
 } tstamp_scale_type_t;
 
 /*
@@ -731,34 +731,18 @@ add_interface(pcap_t *p, struct interface_description_block *idbp,
 		 * so we don't have to do scaling.
 		 */
 		ps->ifaces[new_if_index].scale_type = PASS_THROUGH;
+	} else if (is_binary) {
+		ps->ifaces[new_if_index].scale_type = SCALE_BIN;
 	} else if (tsresol > ps->user_tsresol) {
 		/*
-		 * The resolution is greater than what the user wants,
-		 * so we have to scale the timestamps down.
+		 * Both resolutions are powers of 10, so the larger
+		 * resolution is an integer multiple of the smaller one.
 		 */
-		if (is_binary)
-			ps->ifaces[new_if_index].scale_type = SCALE_DOWN_BIN;
-		else {
-			/*
-			 * Calculate the scale factor.
-			 */
-			ps->ifaces[new_if_index].scale_factor = tsresol/ps->user_tsresol;
-			ps->ifaces[new_if_index].scale_type = SCALE_DOWN_DEC;
-		}
+		ps->ifaces[new_if_index].scale_factor = tsresol/ps->user_tsresol;
+		ps->ifaces[new_if_index].scale_type = SCALE_DOWN_DEC;
 	} else {
-		/*
-		 * The resolution is less than what the user wants,
-		 * so we have to scale the timestamps up.
-		 */
-		if (is_binary)
-			ps->ifaces[new_if_index].scale_type = SCALE_UP_BIN;
-		else {
-			/*
-			 * Calculate the scale factor.
-			 */
-			ps->ifaces[new_if_index].scale_factor = ps->user_tsresol/tsresol;
-			ps->ifaces[new_if_index].scale_type = SCALE_UP_DEC;
-		}
+		ps->ifaces[new_if_index].scale_factor = ps->user_tsresol/tsresol;
+		ps->ifaces[new_if_index].scale_type = SCALE_UP_DEC;
 	}
 
 	/*
@@ -1117,7 +1101,9 @@ pcap_ng_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 	struct interface_description_block *idbp;
 	struct section_header_block *shbp;
 	FILE *fp = p->rfile;
+	const struct pcap_ng_if *iface;
 	uint64_t t, sec, frac;
+	int64_t tsoffset, seconds;
 
 	/*
 	 * Look for an Enhanced Packet Block, a Simple Packet Block,
@@ -1390,14 +1376,44 @@ found:
 	 * Convert the time stamp to seconds and fractions of a second,
 	 * with the fractions being in units of the file-supplied resolution.
 	 */
-	sec = t / ps->ifaces[interface_id].tsresol + ps->ifaces[interface_id].tsoffset;
-	frac = t % ps->ifaces[interface_id].tsresol;
+	iface = &ps->ifaces[interface_id];
+	sec = t / iface->tsresol;
+	frac = t % iface->tsresol;
+	tsoffset = iface->tsoffset;
+
+	/* Apply a negative offset before checking the upper bound. */
+	if (tsoffset < 0) {
+		/* The magnitude of INT64_MIN fits only in the unsigned type. */
+		uint64_t magnitude = (uint64_t)(-(tsoffset + 1)) + 1;
+
+		if (sec < magnitude) {
+			seconds = (int64_t)sec + tsoffset;
+		} else {
+			sec -= magnitude;
+			if (sec > INT64_MAX)
+				goto timestamp_out_of_range;
+			seconds = (int64_t)sec;
+		}
+	} else {
+		if (sec > (uint64_t)(INT64_MAX - tsoffset))
+			goto timestamp_out_of_range;
+		seconds = (int64_t)sec + tsoffset;
+	}
+
+#ifdef _WIN32
+	/* Winsock's timeval uses long even when time_t is 64-bit. */
+	if (seconds < LONG_MIN || seconds > LONG_MAX)
+		goto timestamp_out_of_range;
+#elif SIZEOF_TIME_T == 4
+	if (seconds < INT32_MIN || seconds > INT32_MAX)
+		goto timestamp_out_of_range;
+#endif
 
 	/*
 	 * Convert the fractions from units of the file-supplied resolution
 	 * to units of the user-requested resolution.
 	 */
-	switch (ps->ifaces[interface_id].scale_type) {
+	switch (iface->scale_type) {
 
 	case PASS_THROUGH:
 		/*
@@ -1420,31 +1436,7 @@ found:
 		 * We've calculated that quotient already, so we just
 		 * multiply by it.
 		 */
-		frac *= ps->ifaces[interface_id].scale_factor;
-		break;
-
-	case SCALE_UP_BIN:
-		/*
-		 * The interface resolution is less than what the user
-		 * wants; scale the fractional part up to the units of
-		 * the resolution the user requested by multiplying by
-		 * the quotient of the user-requested resolution and the
-		 * file-supplied resolution.
-		 *
-		 * The file-supplied resolution is a power of 2, so the
-		 * quotient is not an integer, so, in order to do this
-		 * entirely with integer arithmetic, we multiply by the
-		 * user-requested resolution and divide by the file-
-		 * supplied resolution.
-		 *
-		 * XXX - Is there something clever we could do here,
-		 * given that we know that the file-supplied resolution
-		 * is a power of 2?  Doing a multiplication followed by
-		 * a division runs the risk of overflowing, and involves
-		 * two non-simple arithmetic operations.
-		 */
-		frac *= ps->user_tsresol;
-		frac /= ps->ifaces[interface_id].tsresol;
+		frac *= iface->scale_factor;
 		break;
 
 	case SCALE_DOWN_DEC:
@@ -1463,35 +1455,26 @@ found:
 		 * the reciprocal of that quotient already, so we must
 		 * divide by it.
 		 */
-		frac /= ps->ifaces[interface_id].scale_factor;
+		frac /= iface->scale_factor;
 		break;
 
-
-	case SCALE_DOWN_BIN:
+	case SCALE_BIN:
 		/*
-		 * The interface resolution is greater than what the user
-		 * wants; convert the fractional part to units of the
-		 * resolution the user requested by multiplying by the
-		 * quotient of the user-requested resolution and the
-		 * file-supplied resolution.  We do that by multiplying
-		 * by the user-requested resolution and dividing by the
-		 * file-supplied resolution, as the quotient might not
-		 * fit in an integer.
-		 *
-		 * The file-supplied resolution is a power of 2, so the
-		 * quotient is not an integer, and neither is its
-		 * reciprocal, so, in order to do this entirely with
-		 * integer arithmetic, we multiply by the user-requested
-		 * resolution and divide by the file-supplied resolution.
-		 *
-		 * XXX - Is there something clever we could do here,
-		 * given that we know that the file-supplied resolution
-		 * is a power of 2?  Doing a multiplication followed by
-		 * a division runs the risk of overflowing, and involves
-		 * two non-simple arithmetic operations.
+		 * The requested resolution is at most 10^9. If the
+		 * file resolution is at most 2^32, the product fits
+		 * in 64 bits. Otherwise, split frac into 32-bit halves
+		 * and compute the product already divided by 2^32.
+		 * The remaining division by a power of two preserves
+		 * the same truncation as a single division.
 		 */
-		frac *= ps->user_tsresol;
-		frac /= ps->ifaces[interface_id].tsresol;
+		if (iface->tsresol <= (UINT64_C(1) << 32)) {
+			frac = frac * ps->user_tsresol / iface->tsresol;
+		} else {
+			uint64_t high = (frac >> 32) * ps->user_tsresol;
+			uint64_t low = (frac & UINT32_MAX) * ps->user_tsresol;
+
+			frac = (high + (low >> 32)) / (iface->tsresol >> 32);
+		}
 		break;
 	}
 #ifdef _WIN32
@@ -1499,7 +1482,7 @@ found:
 	 * tv_sec and tv_usec in the Windows struct timeval are both
 	 * longs.
 	 */
-	hdr->ts.tv_sec = (long)sec;
+	hdr->ts.tv_sec = (long)seconds;
 	hdr->ts.tv_usec = (long)frac;
 #else
 	/*
@@ -1508,7 +1491,7 @@ found:
 	 * UNIX Standard specify - but not all older UN*Xes necessarily
 	 * support that type, so just cast to int.
 	 */
-	hdr->ts.tv_sec = (time_t)sec;
+	hdr->ts.tv_sec = (time_t)seconds;
 	hdr->ts.tv_usec = (int)frac;
 #endif
 
@@ -1522,4 +1505,9 @@ found:
 	pcapint_post_process(p->linktype, p->swapped, hdr, *data);
 
 	return (1);
+
+timestamp_out_of_range:
+	snprintf(p->errbuf, PCAP_ERRBUF_SIZE,
+	    "packet time stamp seconds are out of range");
+	return (-1);
 }

@@ -3703,6 +3703,7 @@ endif()
 
 if(PERL)
     add_custom_target(check
+        COMMAND $<TARGET_FILE:pcapngtstampstest>
         COMMAND ${PERL} ${CMAKE_SOURCE_DIR}/testprogs/TESTrun
         DEPENDS testprogs)
 endif()
