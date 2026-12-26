@@ -122,7 +122,7 @@ fi
 AC_SYS_LARGEFILE
 AC_FUNC_FSEEKO
 
-AC_CHECK_HEADERS_ONCE([sysexits.h])
+AC_CHECK_HEADERS_ONCE([sysexits.h sys/sockio.h])
 
 #
 # Get the size of a void *, to determine whether this is a 32-bit
