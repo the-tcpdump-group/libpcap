@@ -316,6 +316,13 @@ pcap_cleanup_dlpi(pcap_t *p)
 }
 
 #ifdef HAVE_DEV_DLPI
+/*
+ * This is the only code that uses struct ifreq, and none of the headers
+ * included above cause it to be defined, so we have to include
+ * <net/if.h> here to get it defined.
+ */
+#include <net/if.h>
+
 static int
 handle_dev_dlpi_open_error(const char *ifname, int error, char *errbuf)
 {
