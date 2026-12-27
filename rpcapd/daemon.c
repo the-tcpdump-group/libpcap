@@ -1529,6 +1529,31 @@ daemon_AuthUserPwd(char *username, char *password, char *errbuf)
 	user_password = user->pw_passwd;
 #endif
 
+	// Reject locked or disabled accounts.
+	// Common markers: "*" (BSD), "!" or "!!" (Linux), "x" (shadow
+	// placeholder when shadow lookup failed).  A valid password hash
+	// is always longer than 2 characters.
+	//
+	if (user_password == NULL || strlen(user_password) < 3 ||
+	    user_password[0] == '*' || user_password[0] == '!')
+	{
+		snprintf(errbuf, PCAP_ERRBUF_SIZE, "Authentication failed");
+		return -1;
+	}
+
+	// Reject overlong passwords before calling crypt().  Some crypt()
+	// implementations return an error token for very long inputs; such
+	// a token must not be allowed to authenticate against a stored hash.
+	// Do not truncate the password, since that would make distinct inputs
+	// with the same prefix equivalent.
+	//
+#define RPCAPD_MAX_PASSWORD_LEN 256
+	if (strlen(password) > RPCAPD_MAX_PASSWORD_LEN)
+	{
+		snprintf(errbuf, PCAP_ERRBUF_SIZE, "Authentication failed");
+		return -1;
+	}
+
 	//
 	// The Single UNIX Specification says that if crypt() fails it
 	// sets errno, but some implementations that haven't been run
@@ -1550,6 +1575,17 @@ daemon_AuthUserPwd(char *username, char *password, char *errbuf)
 			rpcapd_log(LOGPRIO_ERROR, "crypt() failed: %s",
 			    strerror(error));
 		}
+		return -1;
+	}
+	//
+	// Reject crypt() results that look like error tokens rather
+	// than real hashes: bare "*", "*0", "*1" etc.  A valid hash
+	// from any known scheme is always at least 13 characters
+	// (traditional DES crypt).
+	//
+	if (strlen(crypt_password) < 13)
+	{
+		snprintf(errbuf, PCAP_ERRBUF_SIZE, "Authentication failed");
 		return -1;
 	}
 	if (strcmp(user_password, crypt_password) != 0)
