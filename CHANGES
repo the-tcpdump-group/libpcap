@@ -1,5 +1,8 @@
 DayOfTheWeek, Month DD, YYYY / The Tcpdump Group
   Summary for 1.11.2 libpcap release (so far!)
+    Documentation:
+      Update the pcap_dump man page to indicate that the second and third
+      arguments are const pointers.
     Source code:
       Fix argument places for three calls to pcapint_fmt_errmsg_for_errno.
       pcap_sendpacket() now returns PCAP_ERROR_NOT_ACTIVATED for unactivated
