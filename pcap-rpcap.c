@@ -491,10 +491,8 @@ static int pcap_read_nocb_remote(pcap_t *p, struct pcap_pkthdr *pkt_header, u_ch
 	 * - the complete declared payload to land in the buffer after the
 	 *   header.
 	 *
-	 * Since this step loosely corresponds to rpcap_process_msg_header(),
-	 * which among other things converts rpcap_header.plen to host byte
-	 * order, mimic that as well to produce a valid argument for
-	 * rpcap_check_msg_ver() later on.
+	 * Convert rpcap_header.plen to host byte order once the header is
+	 * complete so it can be validated below and in step 2.
 	 */
 	if (pr->rmt_flags & PCAP_OPENFLAG_DATATX_UDP)
 	{
@@ -567,8 +565,8 @@ static int pcap_read_nocb_remote(pcap_t *p, struct pcap_pkthdr *pkt_header, u_ch
 				/* Interrupted receive. */
 				return 0;
 			}
+			gen_header->plen = ntohl(gen_header->plen);
 		}
-		gen_header->plen = ntohl(gen_header->plen);
 
 		/*
 		 * Validate the rpcap general payload length declared in the
@@ -628,9 +626,18 @@ static int pcap_read_nocb_remote(pcap_t *p, struct pcap_pkthdr *pkt_header, u_ch
 	 *   (i.e. the captured packet) length that fits in the rpcap general
 	 *   payload (not the entire buffer) after the RPCAP_MSG_PACKET header.
 	 */
-	if (rpcap_check_msg_ver(pr->rmt_sockdata, pr->data_ssl, pr->protocol_version,
-	    gen_header, p->errbuf) == -1)
+	if (gen_header->ver != pr->protocol_version)
+	{
+		/*
+		 * The entire message has already been read into p->buffer,
+		 * so do not call rpcap_check_msg_ver(), which would try to
+		 * discard gen_header->plen bytes from the socket again.
+		 */
+		snprintf(p->errbuf, PCAP_ERRBUF_SIZE,
+		    "Server sent us a message with version %u when we were expecting %u",
+		    gen_header->ver, pr->protocol_version);
 		return 0;	/* Return 'no packets received' */
+	}
 	if (gen_header->type != RPCAP_MSG_PACKET)
 		return 0;	/* Return 'no packets received' */
 	if (gen_header->plen < sizeof(struct rpcap_pkthdr))
