@@ -10554,7 +10554,7 @@ my @filter_accept_blocks = (
 	# ARP and RARP tests are interleaved for ease of cross-reference
 	# because ARP filter programs and RARP filter programs differ in the
 	# link-layer protocol code point only (0x8035 instead of 0x0806 for
-	# most DLTs, 0xD6 instead of {0xD5, 0xF1} for ARCnet).
+	# most DLTs, 0xD6 instead of 0xD5 for ARCnet).
 	{
 		name => 'arp_host_addr_en10mb',
 		DLT => 'EN10MB',
@@ -11227,9 +11227,9 @@ my @filter_accept_blocks = (
 		optunopt => '
 			(000) ldb      [2]
 			(001) jeq      #0xd5            jt 2	jf 7
-			(002) ld       [20]
+			(002) ld       [15]
 			(003) jeq      #0x1020304       jt 6	jf 4
-			(004) ld       [30]
+			(004) ld       [20]
 			(005) jeq      #0x1020304       jt 6	jf 7
 			(006) ret      #262144
 			(007) ret      #0
@@ -11242,14 +11242,44 @@ my @filter_accept_blocks = (
 		optunopt => '
 			(000) ldb      [2]
 			(001) jeq      #0xd6            jt 2	jf 7
-			(002) ld       [20]
+			(002) ld       [15]
 			(003) jeq      #0x1020304       jt 6	jf 4
-			(004) ld       [30]
+			(004) ld       [20]
 			(005) jeq      #0x1020304       jt 6	jf 7
 			(006) ret      #262144
 			(007) ret      #0
 			',
 	}, # rarp_host_addr_arcnet
+	{
+		name => 'arp_host_addr_arcnet_linux',
+		DLT => 'ARCNET_LINUX',
+		aliases => ['arp host 1.2.3.4'],
+		optunopt => '
+			(000) ldb      [4]
+			(001) jeq      #0xd5            jt 2	jf 7
+			(002) ld       [17]
+			(003) jeq      #0x1020304       jt 6	jf 4
+			(004) ld       [22]
+			(005) jeq      #0x1020304       jt 6	jf 7
+			(006) ret      #262144
+			(007) ret      #0
+			',
+	}, # arp_host_addr_arcnet_linux
+	{
+		name => 'rarp_host_addr_arcnet_linux',
+		DLT => 'ARCNET_LINUX',
+		aliases => ['rarp host 1.2.3.4'],
+		optunopt => '
+			(000) ldb      [4]
+			(001) jeq      #0xd6            jt 2	jf 7
+			(002) ld       [17]
+			(003) jeq      #0x1020304       jt 6	jf 4
+			(004) ld       [22]
+			(005) jeq      #0x1020304       jt 6	jf 7
+			(006) ret      #262144
+			(007) ret      #0
+			',
+	}, # rarp_host_addr_arcnet_linux
 	# At the time of this writing the DLTs below stand for the default case
 	# in gen_linktype().
 	{
@@ -11509,9 +11539,9 @@ my @filter_accept_blocks = (
 		optunopt => '
 			(000) ldb      [2]
 			(001) jeq      #0xd6            jt 2	jf 7
-			(002) ld       [20]
+			(002) ld       [15]
 			(003) jeq      #0xa000000       jt 6	jf 4
-			(004) ld       [30]
+			(004) ld       [20]
 			(005) jeq      #0xa000000       jt 6	jf 7
 			(006) ret      #262144
 			(007) ret      #0
@@ -29972,11 +30002,6 @@ my @filter_apply_blocks = (
 		expr => 'ip',
 		results => [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
 	},
-	# For RFC 1201 encoding the current implementation works correctly for
-	# IPv4, but ARP header parsing is incorrect (bug 1515).  The latter
-	# may be fixed later, so test it such that if somebody fixes the bug
-	# later, the test case will fail and make it obvious that the fixed
-	# code needs a working test.
 	{
 		name => 'rfc1201_arp',
 		savefile => 'arcnet-rfc1201-arp-icmp-http.pcap',
@@ -29999,7 +30024,20 @@ my @filter_apply_blocks = (
 		name => 'rfc1201_arp_src_host',
 		savefile => 'arcnet-rfc1201-arp-icmp-http.pcap',
 		expr => 'arp src host 10.80.131.1',
+		results => [65535, 0, 0, 0, 0, 0, 0, 65535, 0, 0, 0, 0, 0, 0, 0],
+	},
+	{
+		name => 'rfc1201_arp_dst_host',
+		savefile => 'arcnet-rfc1201-arp-icmp-http.pcap',
+		expr => 'arp dst host 10.80.131.1',
 		results => [0, 65535, 0, 0, 0, 0, 65535, 0, 0, 0, 0, 0, 0, 0, 0],
+	},
+	# This host occurs only in IPv4 packets.
+	{
+		name => 'rfc1201_arp_host_no_match',
+		savefile => 'arcnet-rfc1201-arp-icmp-http.pcap',
+		expr => 'arp host 10.80.3.254',
+		results => [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
 	},
 	{
 		name => 'rfc1201_ip',

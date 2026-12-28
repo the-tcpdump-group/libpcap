@@ -309,10 +309,14 @@ struct addrinfo {
 #define IPV4_PROTO_OFFSET    9
 #define IPV4_SRCADDR_OFFSET 12
 #define IPV4_DSTADDR_OFFSET 16
-#define ARP_SRCADDR_OFFSET  14
-#define ARP_DSTADDR_OFFSET  24
-#define RARP_SRCADDR_OFFSET 14
-#define RARP_DSTADDR_OFFSET 24
+
+/*
+ * In ARP and RARP the 8-byte fixed header is followed by the sender
+ * and target addresses, each a hardware address followed by an IPv4
+ * address.
+ */
+#define ARP_SRCADDR_OFFSET(hln) (8 + (hln))
+#define ARP_DSTADDR_OFFSET(hln) (8 + 2 * (hln) + 4)
 
 /*
  * Offsets of supported (TCP, UDP and SCTP) ports from the beginning of their
@@ -5525,7 +5529,7 @@ gen_host(compiler_state_t *cstate, const size_t n, const bpf_u_int32 *a,
 
 	struct block *b0, *b1;
 	bpf_u_int32 llproto;
-	u_int src_off, dst_off;
+	u_int src_off, dst_off, hln;
 
 	switch (proto) {
 
@@ -5549,16 +5553,14 @@ gen_host(compiler_state_t *cstate, const size_t n, const bpf_u_int32 *a,
 		dst_off = IPV4_DSTADDR_OFFSET;
 		break;
 
-	case Q_RARP:
-		llproto = ETHERTYPE_REVARP;
-		src_off = RARP_SRCADDR_OFFSET;
-		dst_off = RARP_DSTADDR_OFFSET;
-		break;
-
 	case Q_ARP:
-		llproto = ETHERTYPE_ARP;
-		src_off = ARP_SRCADDR_OFFSET;
-		dst_off = ARP_DSTADDR_OFFSET;
+	case Q_RARP:
+		llproto = proto == Q_ARP ? ETHERTYPE_ARP : ETHERTYPE_REVARP;
+		// ARCnet uses one-byte hardware addresses.
+		hln = (cstate->linktype == DLT_ARCNET ||
+		    cstate->linktype == DLT_ARCNET_LINUX) ? 1 : 6;
+		src_off = ARP_SRCADDR_OFFSET(hln);
+		dst_off = ARP_DSTADDR_OFFSET(hln);
 		break;
 
 	default:
