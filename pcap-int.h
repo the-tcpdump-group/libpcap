@@ -567,7 +567,7 @@ int	pcapint_add_addr_to_if(pcap_if_list_t *, const char *, uint64_t,
  * by pcap_open_offline routines.
  *
  * "pcapint_adjust_snapshot()" adjusts the snapshot to be non-zero and
- * fit within an int.
+ * no greater than the maximum snapshot length for the link-layer type.
  *
  * "pcapint_sf_cleanup()" closes the file handle associated with a pcap_t, if
  * appropriate, and frees all data common to all modules for handling

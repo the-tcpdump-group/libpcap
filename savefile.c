@@ -429,26 +429,27 @@ pcap_t* pcap_hopen_offline(intptr_t osfd, char *errbuf)
 /*
  * Given a link-layer header type and snapshot length, return a
  * snapshot length to use when reading the file; it's guaranteed
- * to be > 0 and <= INT_MAX.
- *
- * XXX - the only reason why we limit it to <= INT_MAX is so that
- * it fits in p->snapshot, and the only reason that p->snapshot is
- * signed is that pcap_snapshot() returns an int, not an unsigned int.
+ * to be > 0 and no greater than the maximum snapshot length for
+ * the link-layer type, which is in turn <= INT_MAX, so it fits
+ * in p->snapshot.
  */
 bpf_u_int32
 pcapint_adjust_snapshot(bpf_u_int32 linktype, bpf_u_int32 snaplen)
 {
-	if (snaplen == 0 || snaplen > INT_MAX) {
+	bpf_u_int32 max_snaplen = max_snaplen_for_dlt(linktype);
+
+	if (snaplen == 0 || snaplen > max_snaplen) {
 		/*
 		 * Bogus snapshot length; use the maximum for this
-		 * link-layer type as a fallback.
-		 *
-		 * XXX - we don't clamp snapshot lengths that are
-		 * <= INT_MAX but > max_snaplen_for_dlt(linktype),
-		 * so a capture file could cause us to allocate
-		 * a Really Big Buffer.
+		 * link-layer type as a fallback.  This also covers
+		 * snapshot lengths that are <= INT_MAX but greater
+		 * than that maximum, so a capture file cannot cause
+		 * us, or a program using pcap_snapshot() to size a
+		 * buffer, to allocate a Really Big Buffer, and so
+		 * that the snapshot length reported for a savefile
+		 * is bounded the same way as for a live capture.
 		 */
-		snaplen = max_snaplen_for_dlt(linktype);
+		snaplen = max_snaplen;
 	}
 	return snaplen;
 }

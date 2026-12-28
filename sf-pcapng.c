@@ -769,6 +769,85 @@ add_interface(pcap_t *p, struct interface_description_block *idbp,
 }
 
 /*
+ * Check a Section Header Block other than the first one in the file,
+ * which pcap_ng_check_header() checks itself.  The byte order must
+ * be the same as that of the first section, as pcap_is_swapped()
+ * shouldn't change its return value in the middle of reading a
+ * capture, and the version must be a version we handle, with the
+ * same major/minor version rules as for the first section.
+ *
+ * Returns 1 if the block is acceptable, and 0 if it isn't, with
+ * an error message in errbuf.
+ */
+static int
+check_section_header_block(pcap_t *p, struct block_cursor *cursor,
+    char *errbuf)
+{
+	struct section_header_block *shbp;
+
+	/*
+	 * Get a pointer to the fixed-length portion of the SHB.
+	 */
+	shbp = get_from_block_data(cursor, sizeof(*shbp), errbuf);
+	if (shbp == NULL)
+		return (0);	/* error */
+
+	/*
+	 * Assume the byte order of this section is the same as
+	 * that of the previous section.  We'll check for that
+	 * below.
+	 */
+	if (p->swapped) {
+		shbp->byte_order_magic =
+		    PCAP_BSWAP_32(shbp->byte_order_magic);
+		shbp->major_version =
+		    PCAP_BSWAP_16(shbp->major_version);
+		shbp->minor_version =
+		    PCAP_BSWAP_16(shbp->minor_version);
+	}
+
+	switch (shbp->byte_order_magic) {
+
+	case BYTE_ORDER_MAGIC:
+		/*
+		 * OK.
+		 */
+		break;
+
+	case PCAP_BSWAP_32(BYTE_ORDER_MAGIC):
+		/*
+		 * Byte order changes.
+		 */
+		snprintf(errbuf, PCAP_ERRBUF_SIZE,
+		    "the file has sections with different byte orders");
+		return (0);
+
+	default:
+		/*
+		 * Not a valid SHB.
+		 */
+		snprintf(errbuf, PCAP_ERRBUF_SIZE,
+		    "the file has a section with a bad byte order magic field");
+		return (0);
+	}
+
+	/*
+	 * Make sure the version is a version we handle, as with
+	 * the first section.
+	 */
+	if (!(shbp->major_version == PCAP_NG_VERSION_MAJOR &&
+	      (shbp->minor_version == PCAP_NG_VERSION_MINOR ||
+	       shbp->minor_version == 2))) {
+		snprintf(errbuf, PCAP_ERRBUF_SIZE,
+		    "unsupported pcapng savefile version %u.%u",
+		    shbp->major_version, shbp->minor_version);
+		return (0);
+	}
+
+	return (1);
+}
+
+/*
  * Check whether this is a pcapng savefile and, if it is, extract the
  * relevant information from the header.
  */
@@ -1044,6 +1123,20 @@ pcap_ng_check_header(const uint8_t *magic, FILE *fp, u_int precision,
 
 			goto done;
 
+		case BT_SHB:
+			/*
+			 * Another section before any IDBs.  Check it
+			 * the same way we check a Section Header
+			 * Block seen while reading packets, rather
+			 * than ignoring it, so a section with a
+			 * different byte order or an unsupported
+			 * version isn't silently accepted; the IDBs
+			 * we're looking for are in the new section.
+			 */
+			if (!check_section_header_block(p, &cursor, errbuf))
+				goto fail;
+			break;
+
 		case BT_EPB:
 		case BT_SPB:
 		case BT_PB:
@@ -1115,7 +1208,6 @@ pcap_ng_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 	struct packet_block *pbp;
 	bpf_u_int32 interface_id = 0xFFFFFFFF;
 	struct interface_description_block *idbp;
-	struct section_header_block *shbp;
 	FILE *fp = p->rfile;
 	uint64_t t, sec, frac;
 
@@ -1284,66 +1376,13 @@ pcap_ng_next_packet(pcap_t *p, struct pcap_pkthdr *hdr, u_char **data)
 
 		case BT_SHB:
 			/*
-			 * Section Header Block.  Get a pointer
-			 * to its fixed-length portion.
+			 * Section Header Block.  Check the byte order
+			 * and version the same way as for the first
+			 * section.
 			 */
-			shbp = get_from_block_data(&cursor, sizeof(*shbp),
-			    p->errbuf);
-			if (shbp == NULL)
-				return (-1);	/* error */
-
-			/*
-			 * Assume the byte order of this section is
-			 * the same as that of the previous section.
-			 * We'll check for that later.
-			 */
-			if (p->swapped) {
-				shbp->byte_order_magic =
-				    PCAP_BSWAP_32(shbp->byte_order_magic);
-				shbp->major_version =
-				    PCAP_BSWAP_16(shbp->major_version);
-			}
-
-			/*
-			 * Make sure the byte order doesn't change;
-			 * pcap_is_swapped() shouldn't change its
-			 * return value in the middle of reading a capture.
-			 */
-			switch (shbp->byte_order_magic) {
-
-			case BYTE_ORDER_MAGIC:
-				/*
-				 * OK.
-				 */
-				break;
-
-			case PCAP_BSWAP_32(BYTE_ORDER_MAGIC):
-				/*
-				 * Byte order changes.
-				 */
-				snprintf(p->errbuf, PCAP_ERRBUF_SIZE,
-				    "the file has sections with different byte orders");
+			if (!check_section_header_block(p, &cursor,
+			    p->errbuf))
 				return (-1);
-
-			default:
-				/*
-				 * Not a valid SHB.
-				 */
-				snprintf(p->errbuf, PCAP_ERRBUF_SIZE,
-				    "the file has a section with a bad byte order magic field");
-				return (-1);
-			}
-
-			/*
-			 * Make sure the major version is the version
-			 * we handle.
-			 */
-			if (shbp->major_version != PCAP_NG_VERSION_MAJOR) {
-				snprintf(p->errbuf, PCAP_ERRBUF_SIZE,
-				    "unknown pcapng savefile major version number %u",
-				    shbp->major_version);
-				return (-1);
-			}
 
 			/*
 			 * Reset the interface count; this section should
@@ -1376,6 +1415,21 @@ found:
 		snprintf(p->errbuf, PCAP_ERRBUF_SIZE,
 		    "a packet arrived on interface %u, but there's no Interface Description Block for that interface",
 		    interface_id);
+		return (-1);
+	}
+
+	/*
+	 * Is the packet bigger than we consider sane?  This is the
+	 * same check the pcap savefile reader makes; the snapshot
+	 * length is already clamped to this maximum, but check
+	 * explicitly so the limit does not depend on that clamping
+	 * and so the error message says which limit was exceeded.
+	 */
+	if (hdr->caplen > max_snaplen_for_dlt(p->linktype)) {
+		snprintf(p->errbuf, PCAP_ERRBUF_SIZE,
+		    "invalid packet capture length %u, bigger than "
+		    "maximum of %u", hdr->caplen,
+		    max_snaplen_for_dlt(p->linktype));
 		return (-1);
 	}
 
