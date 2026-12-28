@@ -1299,8 +1299,8 @@ static int pcap_startcapture_remote(pcap_t *fp)
 	 * Now it's time to start playing with the RPCAP protocol
 	 * RPCAP start capture command: create the request message
 	 */
-	if (sock_bufferize(NULL, sizeof(struct rpcap_header), NULL,
-		&sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, fp->errbuf, PCAP_ERRBUF_SIZE))
+	if (sock_reserve_buffer_space(sizeof(struct rpcap_header),
+	    &sendbufidx, RPCAP_NETBUF_SIZE, fp->errbuf, PCAP_ERRBUF_SIZE))
 		goto error_nodiscard;
 
 	rpcap_createhdr((struct rpcap_header *) sendbuf,
@@ -1310,8 +1310,8 @@ static int pcap_startcapture_remote(pcap_t *fp)
 	/* Fill the structure needed to open an adapter remotely */
 	startcapreq = (struct rpcap_startcapreq *) &sendbuf[sendbufidx];
 
-	if (sock_bufferize(NULL, sizeof(struct rpcap_startcapreq), NULL,
-		&sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, fp->errbuf, PCAP_ERRBUF_SIZE))
+	if (sock_reserve_buffer_space(sizeof(struct rpcap_startcapreq),
+	    &sendbufidx, RPCAP_NETBUF_SIZE, fp->errbuf, PCAP_ERRBUF_SIZE))
 		goto error_nodiscard;
 
 	memset(startcapreq, 0, sizeof(struct rpcap_startcapreq));
@@ -1646,15 +1646,15 @@ pcap_pack_bpffilter(pcap_t *fp, char *sendbuf, unsigned *sendbufidx,
 
 	filter = (struct rpcap_filter *) sendbuf;
 
-	if (sock_bufferize(NULL, sizeof(struct rpcap_filter), NULL, sendbufidx,
-		RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, fp->errbuf, PCAP_ERRBUF_SIZE))
+	if (sock_reserve_buffer_space(sizeof(struct rpcap_filter), sendbufidx,
+	    RPCAP_NETBUF_SIZE, fp->errbuf, PCAP_ERRBUF_SIZE))
 		return -1;
 
 	filter->filtertype = htons(RPCAP_UPDATEFILTER_BPF);
 	filter->nitems = htonl((int32_t)prog->bf_len);
 
-	if (sock_bufferize(NULL, prog->bf_len * sizeof(struct rpcap_filterbpf_insn),
-		NULL, sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, fp->errbuf, PCAP_ERRBUF_SIZE))
+	if (sock_reserve_buffer_space(prog->bf_len * sizeof(struct rpcap_filterbpf_insn),
+	    sendbufidx, RPCAP_NETBUF_SIZE, fp->errbuf, PCAP_ERRBUF_SIZE))
 		return -1;
 
 	insn = (struct rpcap_filterbpf_insn *) (filter + 1);
@@ -1706,8 +1706,8 @@ static int pcap_updatefilter_remote(pcap_t *fp, struct bpf_program *prog)
 	unsigned sendbufidx = 0;		/* index which keeps the number of bytes currently buffered */
 	struct rpcap_header header;		/* To keep the reply message */
 
-	if (sock_bufferize(NULL, sizeof(struct rpcap_header), NULL, &sendbufidx,
-		RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, fp->errbuf, PCAP_ERRBUF_SIZE))
+	if (sock_reserve_buffer_space(sizeof(struct rpcap_header), &sendbufidx,
+	    RPCAP_NETBUF_SIZE, fp->errbuf, PCAP_ERRBUF_SIZE))
 		return -1;
 
 	rpcap_createhdr((struct rpcap_header *) sendbuf,
@@ -1963,8 +1963,8 @@ static int pcap_setsampling_remote(pcap_t *fp)
 		return -1;
 	}
 
-	if (sock_bufferize(NULL, sizeof(struct rpcap_header), NULL,
-		&sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, fp->errbuf, PCAP_ERRBUF_SIZE))
+	if (sock_reserve_buffer_space(sizeof(struct rpcap_header),
+	    &sendbufidx, RPCAP_NETBUF_SIZE, fp->errbuf, PCAP_ERRBUF_SIZE))
 		return -1;
 
 	rpcap_createhdr((struct rpcap_header *) sendbuf,
@@ -1974,8 +1974,8 @@ static int pcap_setsampling_remote(pcap_t *fp)
 	/* Fill the structure needed to open an adapter remotely */
 	sampling_pars = (struct rpcap_sampling *) &sendbuf[sendbufidx];
 
-	if (sock_bufferize(NULL, sizeof(struct rpcap_sampling), NULL,
-		&sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, fp->errbuf, PCAP_ERRBUF_SIZE))
+	if (sock_reserve_buffer_space(sizeof(struct rpcap_sampling),
+	    &sendbufidx, RPCAP_NETBUF_SIZE, fp->errbuf, PCAP_ERRBUF_SIZE))
 		return -1;
 
 	memset(sampling_pars, 0, sizeof(struct rpcap_sampling));
@@ -2104,8 +2104,8 @@ static int rpcap_doauth(PCAP_SOCKET sockctrl, SSL *ssl, uint8_t *ver,
 		length = sizeof(struct rpcap_auth);
 	}
 
-	if (sock_bufferize(NULL, sizeof(struct rpcap_header), NULL,
-		&sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, errbuf, PCAP_ERRBUF_SIZE))
+	if (sock_reserve_buffer_space(sizeof(struct rpcap_header),
+	    &sendbufidx, RPCAP_NETBUF_SIZE, errbuf, PCAP_ERRBUF_SIZE))
 		return -1;
 
 	rpcap_createhdr((struct rpcap_header *) sendbuf, 0,
@@ -2113,8 +2113,8 @@ static int rpcap_doauth(PCAP_SOCKET sockctrl, SSL *ssl, uint8_t *ver,
 
 	rpauth = (struct rpcap_auth *) &sendbuf[sendbufidx];
 
-	if (sock_bufferize(NULL, sizeof(struct rpcap_auth), NULL,
-		&sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, errbuf, PCAP_ERRBUF_SIZE))
+	if (sock_reserve_buffer_space(sizeof(struct rpcap_auth),
+	    &sendbufidx, RPCAP_NETBUF_SIZE, errbuf, PCAP_ERRBUF_SIZE))
 		return -1;
 
 	memset(rpauth, 0, sizeof(struct rpcap_auth));
@@ -2129,7 +2129,7 @@ static int rpcap_doauth(PCAP_SOCKET sockctrl, SSL *ssl, uint8_t *ver,
 			rpauth->slen1 = 0;
 
 		if (sock_bufferize(auth->username, rpauth->slen1, sendbuf,
-			&sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_BUFFERIZE, errbuf, PCAP_ERRBUF_SIZE))
+		    &sendbufidx, RPCAP_NETBUF_SIZE, errbuf, PCAP_ERRBUF_SIZE))
 			return -1;
 
 		if (auth->password)
@@ -2138,7 +2138,7 @@ static int rpcap_doauth(PCAP_SOCKET sockctrl, SSL *ssl, uint8_t *ver,
 			rpauth->slen2 = 0;
 
 		if (sock_bufferize(auth->password, rpauth->slen2, sendbuf,
-			&sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_BUFFERIZE, errbuf, PCAP_ERRBUF_SIZE))
+		    &sendbufidx, RPCAP_NETBUF_SIZE, errbuf, PCAP_ERRBUF_SIZE))
 			return -1;
 
 		rpauth->slen1 = htons(rpauth->slen1);
@@ -2675,15 +2675,15 @@ pcap_t *pcap_open_rpcap(const char *source, int snaplen, int flags, int read_tim
 	 * Now it's time to start playing with the RPCAP protocol
 	 * RPCAP open command: create the request message
 	 */
-	if (sock_bufferize(NULL, sizeof(struct rpcap_header), NULL,
-		&sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, errbuf, PCAP_ERRBUF_SIZE))
+	if (sock_reserve_buffer_space(sizeof(struct rpcap_header),
+	    &sendbufidx, RPCAP_NETBUF_SIZE, errbuf, PCAP_ERRBUF_SIZE))
 		goto error_nodiscard;
 
 	rpcap_createhdr((struct rpcap_header *) sendbuf, protocol_version,
 	    RPCAP_MSG_OPEN_REQ, 0, (uint32_t) strlen(iface));
 
 	if (sock_bufferize(iface, (int) strlen(iface), sendbuf, &sendbufidx,
-		RPCAP_NETBUF_SIZE, SOCKBUF_BUFFERIZE, errbuf, PCAP_ERRBUF_SIZE))
+	    RPCAP_NETBUF_SIZE, errbuf, PCAP_ERRBUF_SIZE))
 		goto error_nodiscard;
 
 	if (sock_send(sockctrl, ssl, sendbuf, sendbufidx, errbuf,
