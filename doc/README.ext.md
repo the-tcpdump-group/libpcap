@@ -40,10 +40,33 @@ It is enabled on all the systems that have what it needs, except Windows.
 | `--disable-ext`      | `-DDISABLE_EXT=ON`   | do not support it                 |
 | `--with-ext-dir=DIR` | `-DPCAP_EXT_DIR=DIR` | another directory for the sockets |
 
+## How to test it
+
+`testprogs/ext-backend` is a backend that makes its own packets, in the same way
+as a dataplane: each of its threads has its own ring. It needs neither a
+network interface nor any privilege. `make check` uses it to test the packets,
+the filters, the counters, and what happens when a backend hangs, dies or sends
+invalid data. It also does random things for one second in each mode. To do it
+for one minute:
+
+```
+TESTRUN_STRESS=60 make check
+```
+
+To try it by hand, after `make testprogs`:
+
+```
+sudo mkdir -m 755 /var/run/libpcap
+sudo testprogs/ext-backend /var/run/libpcap/test &
+sudo testprogs/capturetest -i test:p0
+```
+
+`tcpdump -i test:p0` does the same if it uses this version of libpcap.
+
 ## How to write a backend
 
 All the messages and structures are in [`<pcap/ext.h>`](../pcap/ext.h), which a
-backend can copy.
+backend can copy. `testprogs/ext-backend.c` is an example.
 
 ### Messages
 

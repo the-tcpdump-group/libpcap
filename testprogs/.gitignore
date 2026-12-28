@@ -6,6 +6,8 @@ Makefile
 /can_set_rfmon_test
 /capturetest
 /enumeratetest
+/ext-backend
+/ext-test
 /fcodetest
 /filtertest
 /findalldevstest

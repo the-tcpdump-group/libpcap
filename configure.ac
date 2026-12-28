@@ -2894,6 +2894,7 @@ if test "$xxx_only" = yes; then
 	enable_ext=no
 fi
 
+EXT_TEST_SRC=
 if test "x$enable_ext" != "xno"; then
 	case "$ext_dir" in
 
@@ -2947,11 +2948,13 @@ if test "x$enable_ext" != "xno"; then
 		AC_DEFINE_UNQUOTED(PCAP_EXT_DIR, "$ext_dir",
 		    [directory of the sockets of the external processes])
 		MODULE_C_SRC="$MODULE_C_SRC pcap-ext.c"
+		EXT_TEST_SRC="ext-backend.c ext-test.c"
 	elif test "x$enable_ext" = "xyes"; then
 		AC_MSG_ERROR([--enable-ext was given, but this system does not have what it needs])
 	fi
 	AC_SUBST(PCAP_SUPPORT_EXT)
 fi
+AC_SUBST(EXT_TEST_SRC)
 
 #
 # If this is a platform where we need to have the .pc file and

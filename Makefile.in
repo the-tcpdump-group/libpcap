@@ -366,6 +366,9 @@ EXTRA_DIST = \
 	testprogs/can_set_rfmon_test.c \
 	testprogs/capturetest.c \
 	testprogs/enumeratetest.c \
+	testprogs/ext-backend.c \
+	testprogs/ext-packet.h \
+	testprogs/ext-test.c \
 	testprogs/fcodetest.c \
 	testprogs/filtertest.c \
 	testprogs/findalldevstest.c \

@@ -180,6 +180,9 @@ You can get around this by installing GCC.
 	testprogs/TESTmt.pm - TESTrun helper file
 	testprogs/TESTst.pm - TESTrun helper file
 	testprogs/enumeratetest.c   - test program for various enumerations
+	testprogs/ext-backend.c     - process that ext-test.c captures from
+	testprogs/ext-packet.h      - packets of ext-backend.c
+	testprogs/ext-test.c        - test program for capture from other processes
 	testprogs/fcodetest.c       - test program for filter programs
 	testprogs/filtertest.c      - test program for filter expressions
 	testprogs/findalldevstest.c - test program for pcap_findalldevs()

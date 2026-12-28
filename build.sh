@@ -186,6 +186,8 @@ elif [ "$CMAKE" = no ]; then
     export FILTERTEST_BIN
     TRANSLATETEST_BIN="$VALGRIND_CMD testprogs/translatetest"
     export TRANSLATETEST_BIN
+    EXT_TEST_BIN="$VALGRIND_CMD testprogs/ext-test"
+    export EXT_TEST_BIN
     LANG=C run_after_echo "$MAKE_BIN" -s check
     [ "$TEST_RELEASETAR" = yes ] && run_after_echo "$MAKE_BIN" releasetar
 else
@@ -197,6 +199,8 @@ else
     export FILTERTEST_BIN
     TRANSLATETEST_BIN="$VALGRIND_CMD run/translatetest"
     export TRANSLATETEST_BIN
+    EXT_TEST_BIN="$VALGRIND_CMD run/ext-test"
+    export EXT_TEST_BIN
     LANG=C run_after_echo "$MAKE_BIN" -s check
 fi
 handle_matrix_debug
