@@ -554,6 +554,13 @@ else()
     set(DISABLE_SNF ON)
 endif()
 
+if(WIN32)
+    set(DISABLE_EXT ON)
+else()
+    option(DISABLE_EXT "Disable support for capture from external processes" OFF)
+    set(PCAP_EXT_DIR "/var/run/libpcap" CACHE STRING "Directory of the sockets of the external processes")
+endif()
+
 #
 # Debugging options.
 #
@@ -2176,41 +2183,6 @@ else(WIN32)
         # This and the #cmakedefine01 in cmakeconfig.h.in reproduce exactly the
         # behaviour of "AC_CHECK_DECLS([SKF_AD_VLAN_TAG_PRESENT], ...".
         check_symbol_exists(SKF_AD_VLAN_TAG_PRESENT linux/filter.h HAVE_DECL_SKF_AD_VLAN_TAG_PRESENT)
-
-        #
-        # Check for the __atomic_load_n() and __atomic_store_n() builtins,
-        # which are required for the memory-mapped capture code in
-        # pcap-linux.c only.
-        #
-        # We can't use check_function_exists(), as it tries to declare
-        # the function, and attempting to declare a compiler builtin
-        # can produce an error.
-        #
-        # We don't use check_symbol_exists(), as it expects a header
-        # file to be specified to declare the function, but there isn't
-        # such a header file.
-        #
-        # So we use check_c_source_compiles().
-        #
-        check_c_source_compiles(
-"int
-main(void)
-{
-	int i = 17;
-	return __atomic_load_n(&i, __ATOMIC_RELAXED);
-}
-"
-            HAVE___ATOMIC_LOAD_N)
-        check_c_source_compiles(
-"int
-main(void)
-{
-	int i;
-	__atomic_store_n(&i, 17, __ATOMIC_RELAXED);
-	return 0;
-}
-"
-            HAVE___ATOMIC_STORE_N)
     elseif(PCAP_TYPE STREQUAL "bpf")
         #
         # Check whether we have the *BSD-style ioctls.
@@ -2278,6 +2250,41 @@ main(void)
     else()
         message(FATAL_ERROR "${PCAP_TYPE} is not a valid pcap type")
     endif()
+
+    #
+    # Check for the __atomic_load_n() and __atomic_store_n() builtins,
+    # which are required for the memory-mapped capture code in
+    # pcap-linux.c and pcap-ext.c only.
+    #
+    # We can't use check_function_exists(), as it tries to declare
+    # the function, and attempting to declare a compiler builtin
+    # can produce an error.
+    #
+    # We don't use check_symbol_exists(), as it expects a header
+    # file to be specified to declare the function, but there isn't
+    # such a header file.
+    #
+    # So we use check_c_source_compiles().
+    #
+    check_c_source_compiles(
+"int
+main(void)
+{
+	int i = 17;
+	return __atomic_load_n(&i, __ATOMIC_RELAXED);
+}
+"
+        HAVE___ATOMIC_LOAD_N)
+    check_c_source_compiles(
+"int
+main(void)
+{
+	int i;
+	__atomic_store_n(&i, 17, __ATOMIC_RELAXED);
+	return 0;
+}
+"
+        HAVE___ATOMIC_STORE_N)
 endif(WIN32)
 
 if(NOT DEFINED PCAP_SRC)
@@ -2715,6 +2722,62 @@ if(NOT DISABLE_SNF)
         set(LIBS_STATIC "${LIBS_STATIC} ${SNF_LIBS_STATIC}")
         set(LIBS_PRIVATE "${LIBS_PRIVATE} ${SNF_LIBS_PRIVATE}")
     endif()
+endif()
+
+# Check for support for capture from external processes.
+if(NOT DISABLE_EXT)
+    if(NOT IS_ABSOLUTE "${PCAP_EXT_DIR}")
+        message(FATAL_ERROR "PCAP_EXT_DIR needs an absolute path")
+    endif()
+
+    #
+    # We need ftmacros.h for the same reason as for struct msghdr below.
+    #
+    cmake_push_check_state()
+    set(CMAKE_REQUIRED_INCLUDES ${CMAKE_CURRENT_SOURCE_DIR})
+    set(CMAKE_REQUIRED_LIBRARIES ${PCAP_LINK_LIBRARIES})
+    check_c_source_compiles(
+"#include \"ftmacros.h\"
+#include <sys/types.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <poll.h>
+#include <string.h>
+#include <time.h>
+
+int
+main(void)
+{
+    union {
+        struct cmsghdr hdr;
+        char buf[CMSG_SPACE(2 * sizeof(int))];
+    } control;
+    struct sockaddr_un addr;
+    struct msghdr msg;
+    struct timespec ts;
+
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    memset(&msg, 0, sizeof(msg));
+    msg.msg_control = control.buf;
+    msg.msg_controllen = sizeof(control.buf);
+    return (connect(0, (struct sockaddr *)&addr, sizeof(addr)) ||
+        recvmsg(0, &msg, 0) == -1 ||
+        CMSG_FIRSTHDR(&msg)->cmsg_type == SCM_RIGHTS ||
+        mmap(NULL, 1, PROT_READ, MAP_SHARED, 0, 0) == MAP_FAILED ||
+        poll(NULL, 0, 0) ||
+        clock_gettime(CLOCK_MONOTONIC, &ts) ||
+        nanosleep(&ts, NULL));
+}
+"
+        PCAP_SUPPORT_EXT)
+    cmake_pop_check_state()
+    if(PCAP_SUPPORT_EXT)
+        set(PROJECT_SOURCE_LIST_C ${PROJECT_SOURCE_LIST_C} pcap-ext.c)
+    endif(PCAP_SUPPORT_EXT)
+else()
+    unset(PCAP_SUPPORT_EXT CACHE)
 endif()
 
 #

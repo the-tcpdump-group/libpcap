@@ -109,6 +109,7 @@ PUBHDR = \
 	pcap/can_socketcan.h \
 	pcap/compiler-tests.h \
 	pcap/dlt.h \
+	pcap/ext.h \
 	pcap/funcattrs.h \
 	pcap/ipnet.h \
 	pcap/namedb.h \
@@ -247,6 +248,7 @@ EXTRA_DIST = \
 	README.md \
 	doc/README.aix \
 	doc/README.dag.md \
+	doc/README.ext.md \
 	doc/README.haiku.md \
 	doc/README.hpux \
 	doc/README.hurd.md \
@@ -305,6 +307,8 @@ EXTRA_DIST = \
 	pcap-dbus.h \
 	pcap-dll.rc \
 	pcap-dlpi.c \
+	pcap-ext.c \
+	pcap-ext.h \
 	pcap-haiku.c \
 	pcap-hurd.c \
 	pcap-int.h \

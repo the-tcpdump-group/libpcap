@@ -259,6 +259,12 @@
 /* support D-Bus sniffing */
 #cmakedefine PCAP_SUPPORT_DBUS 1
 
+/* support capture from external processes */
+#cmakedefine PCAP_SUPPORT_EXT 1
+
+/* directory of the sockets of the external processes */
+#cmakedefine PCAP_EXT_DIR "@PCAP_EXT_DIR@"
+
 /* target host supports Linux usbmon for USB sniffing */
 #cmakedefine PCAP_SUPPORT_LINUX_USBMON 1
 
