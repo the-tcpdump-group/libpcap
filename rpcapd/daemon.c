@@ -1951,7 +1951,7 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
     struct rpcap_sampling *samp_param _U_, int uses_ssl)
 {
 	char errbuf[PCAP_ERRBUF_SIZE];		// buffer for network errors
-	char errmsgbuf[PCAP_ERRBUF_SIZE];	// buffer for errors to send to the client
+	char errmsgbuf[PCAP_ERRBUF_SIZE] = "";	// buffer for errors to send to the client
 	char portdata[PCAP_BUF_SIZE];		// temp variable needed to derive the data port
 	char peerhost[PCAP_BUF_SIZE];		// temp variable needed to derive the host name of our peer
 	struct session *session = NULL;		// saves state of session
@@ -1962,6 +1962,7 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 	// socket-related variables
 	struct addrinfo hints;			// temp, needed to open a socket connection
 	struct addrinfo *addrinfo;		// temp, needed to open a socket connection
+	struct sockaddr_storage ctrl_peeraddr;
 	struct sockaddr_storage saddr;		// temp, needed to retrieve the network data port chosen on the local machine
 	socklen_t saddrlen;			// temp, needed to retrieve the network data port chosen on the local machine
 	int ret;				// return value from functions
@@ -1990,7 +1991,7 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 	// to enforce encryption, as SSL is not supported yet with UDP:
 	if (uses_ssl && (startcapreq.flags & RPCAP_STARTCAPREQ_FLAG_DGRAM))
 	{
-		snprintf(errbuf, PCAP_ERRBUF_SIZE,
+		snprintf(errmsgbuf, PCAP_ERRBUF_SIZE,
 		    "SSL not supported with UDP forward of remote packets");
 		goto error;
 	}
@@ -2053,7 +2054,7 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 	we want to connect to
 	*/
 	saddrlen = sizeof(struct sockaddr_storage);
-	if (getpeername(pars->sockctrl, (struct sockaddr *) &saddr, &saddrlen) == -1)
+	if (getpeername(pars->sockctrl, (struct sockaddr *) &ctrl_peeraddr, &saddrlen) == -1)
 	{
 		sock_geterrmsg(errmsgbuf, PCAP_ERRBUF_SIZE,
 		    "getpeername() failed");
@@ -2062,7 +2063,7 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 
 	memset(&hints, 0, sizeof(struct addrinfo));
 	hints.ai_socktype = (startcapreq.flags & RPCAP_STARTCAPREQ_FLAG_DGRAM) ? SOCK_DGRAM : SOCK_STREAM;
-	hints.ai_family = saddr.ss_family;
+	hints.ai_family = ctrl_peeraddr.ss_family;
 
 	// Now we have to create a new socket to send packets
 	if (serveropen_dp)		// Data connection is opened by the server toward the client
@@ -2070,7 +2071,7 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 		snprintf(portdata, sizeof portdata, "%d", ntohs(startcapreq.portdata));
 
 		// Get the name of the other peer (needed to connect to that specific network address)
-		if (getnameinfo((struct sockaddr *) &saddr, saddrlen, peerhost,
+		if (getnameinfo((struct sockaddr *) &ctrl_peeraddr, saddrlen, peerhost,
 				sizeof(peerhost), NULL, 0, NI_NUMERICHOST))
 		{
 			sock_geterrmsg(errmsgbuf, PCAP_ERRBUF_SIZE,
@@ -2190,10 +2191,19 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 
 		if (socktemp == INVALID_SOCKET)
 		{
-			sock_geterrmsg(errbuf, PCAP_ERRBUF_SIZE,
+			sock_geterrmsg(errmsgbuf, PCAP_ERRBUF_SIZE,
 			   "accept() failed");
 			rpcapd_log(LOGPRIO_ERROR, "Accept of data connection failed: %s",
-			    errbuf);
+			    errmsgbuf);
+			goto error;
+		}
+
+		if (sock_cmpaddr(&ctrl_peeraddr, &saddr) != 0)
+		{
+			sock_close(socktemp, NULL, 0);
+			snprintf(errmsgbuf, PCAP_ERRBUF_SIZE,
+			    "Data connection from unexpected peer rejected");
+			rpcapd_log(LOGPRIO_ERROR, "%s", errmsgbuf);
 			goto error;
 		}
 
@@ -2209,10 +2219,10 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 		/* In both active or passive cases, wait for the client to initiate the
 		 * TLS handshake. Yes during that time the control socket will not be
 		 * served, but the same was true from the above call to accept(). */
-		ssl = ssl_promotion(1, session->sockdata, errbuf, PCAP_ERRBUF_SIZE);
+		ssl = ssl_promotion(1, session->sockdata, errmsgbuf, PCAP_ERRBUF_SIZE);
 		if (! ssl)
 		{
-			rpcapd_log(LOGPRIO_ERROR, "TLS handshake failed: %s", errbuf);
+			rpcapd_log(LOGPRIO_ERROR, "TLS handshake failed: %s", errmsgbuf);
 			goto error;
 		}
 #endif
@@ -2225,7 +2235,7 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 	    (void *) session, 0, NULL);
 	if (session->thread == 0)
 	{
-		snprintf(errbuf, PCAP_ERRBUF_SIZE, "Error creating the data thread");
+		snprintf(errmsgbuf, PCAP_ERRBUF_SIZE, "Error creating the data thread");
 		goto error;
 	}
 #else
@@ -2233,7 +2243,7 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 	    (void *) session);
 	if (ret != 0)
 	{
-		pcapint_fmt_errmsg_for_errno(errbuf, PCAP_ERRBUF_SIZE,
+		pcapint_fmt_errmsg_for_errno(errmsgbuf, PCAP_ERRBUF_SIZE,
 		    ret, "Error creating the data thread");
 		goto error;
 	}
