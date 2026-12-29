@@ -5997,6 +5997,8 @@ fix_program(pcap_t *handle, struct sock_fprog *fcode)
 static int
 fix_offset(pcap_t *handle, struct bpf_insn *p)
 {
+	bpf_u_int32 hdr_len;
+
 	/*
 	 * Existing references to auxiliary data shouldn't be adjusted.
 	 *
@@ -6005,73 +6007,85 @@ fix_offset(pcap_t *handle, struct bpf_insn *p)
 	 */
 	if (p->k >= (bpf_u_int32)SKF_AD_OFF)
 		return 0;
-	if (handle->linktype == DLT_LINUX_SLL2) {
+
+	if (handle->linktype == DLT_LINUX_SLL2)
+		hdr_len = SLL2_HDR_LEN;
+	else
+		hdr_len = SLL_HDR_LEN;
+
+	if (p->k >= hdr_len) {
 		/*
-		 * What's the offset?
+		 * It's within the link-layer payload; that starts
+		 * at an offset of 0, as far as the kernel packet
+		 * filter is concerned, so subtract the length of
+		 * the link-layer header.  This is correct for
+		 * absolute, indirect, and MSH loads, as the payload
+		 * offset is the header offset minus the header
+		 * length in each case.
 		 */
-		if (p->k >= SLL2_HDR_LEN) {
-			/*
-			 * It's within the link-layer payload; that starts
-			 * at an offset of 0, as far as the kernel packet
-			 * filter is concerned, so subtract the length of
-			 * the link-layer header.
-			 */
-			p->k -= SLL2_HDR_LEN;
-		} else if (p->k == 0) {
+		p->k -= hdr_len;
+		return 0;
+	}
+
+	/*
+	 * The load refers to the cooked header.  Only an absolute load
+	 * of exactly the size of a header field can be mapped to the
+	 * ancillary offset for that field, as the kernel ancillary
+	 * load returns the field value regardless of the load size.
+	 * A wider load spans the field and adjacent bytes, a narrower
+	 * load reads only part of the field, an indirect load reads
+	 * at the index register plus the offset, and an MSH load
+	 * reads a byte at the offset.  None of those have the same
+	 * meaning as the ancillary load, so punt them to userland.
+	 */
+	if (BPF_MODE(p->code) != BPF_ABS)
+		return -1;
+
+	if (handle->linktype == DLT_LINUX_SLL2) {
+		if (p->k == 0 && BPF_SIZE(p->code) == BPF_H) {
 			/*
 			 * It's the protocol field; map it to the
 			 * special magic kernel offset for that field.
 			 */
 			p->k = SKF_AD_OFF + SKF_AD_PROTOCOL;
-		} else if (p->k == 4) {
+		} else if (p->k == 4 && BPF_SIZE(p->code) == BPF_W) {
 			/*
 			 * It's the ifindex field; map it to the
 			 * special magic kernel offset for that field.
 			 */
 			p->k = SKF_AD_OFF + SKF_AD_IFINDEX;
-		} else if (p->k == 10) {
+		} else if (p->k == 10 && BPF_SIZE(p->code) == BPF_B) {
 			/*
 			 * It's the packet type field; map it to the
 			 * special magic kernel offset for that field.
 			 */
 			p->k = SKF_AD_OFF + SKF_AD_PKTTYPE;
-		} else if ((bpf_int32)(p->k) > 0) {
+		} else {
 			/*
-			 * It's within the header, but it's not one of
-			 * those fields; we can't do that in the kernel,
-			 * so punt to userland.
+			 * It's within the header, but it's not an
+			 * exact load of one of those fields; we can't
+			 * do that in the kernel, so punt to userland.
 			 */
 			return -1;
 		}
 	} else {
-		/*
-		 * What's the offset?
-		 */
-		if (p->k >= SLL_HDR_LEN) {
-			/*
-			 * It's within the link-layer payload; that starts
-			 * at an offset of 0, as far as the kernel packet
-			 * filter is concerned, so subtract the length of
-			 * the link-layer header.
-			 */
-			p->k -= SLL_HDR_LEN;
-		} else if (p->k == 0) {
+		if (p->k == 0 && BPF_SIZE(p->code) == BPF_H) {
 			/*
 			 * It's the packet type field; map it to the
 			 * special magic kernel offset for that field.
 			 */
 			p->k = SKF_AD_OFF + SKF_AD_PKTTYPE;
-		} else if (p->k == 14) {
+		} else if (p->k == 14 && BPF_SIZE(p->code) == BPF_H) {
 			/*
 			 * It's the protocol field; map it to the
 			 * special magic kernel offset for that field.
 			 */
 			p->k = SKF_AD_OFF + SKF_AD_PROTOCOL;
-		} else if ((bpf_int32)(p->k) > 0) {
+		} else {
 			/*
-			 * It's within the header, but it's not one of
-			 * those fields; we can't do that in the kernel,
-			 * so punt to userland.
+			 * It's within the header, but it's not an
+			 * exact load of one of those fields; we can't
+			 * do that in the kernel, so punt to userland.
 			 */
 			return -1;
 		}
