@@ -2583,13 +2583,13 @@ opt_init(opt_state_t *opt_state, struct icode *ic)
 	if (opt_state->n_blocks == 0)
 		opt_error(opt_state, "filter has no instructions; please report this as a libpcap issue");
 
-	opt_state->n_edges = 2 * opt_state->n_blocks;
-	if ((opt_state->n_edges / 2) != opt_state->n_blocks) {
+	if (opt_state->n_blocks > UINT_MAX / 2) {
 		/*
 		 * Overflow.
 		 */
 		opt_error(opt_state, "filter is too complex to optimize");
 	}
+	opt_state->n_edges = 2 * opt_state->n_blocks;
 	opt_state->edges = (struct edge **)calloc(opt_state->n_edges, sizeof(*opt_state->edges));
 	if (opt_state->edges == NULL) {
 		opt_error(opt_state, "calloc");
@@ -2611,8 +2611,7 @@ opt_init(opt_state_t *opt_state, struct icode *ic)
 	 * in a u_int; we use it as a u_int number-of-iterations
 	 * value.
 	 */
-	product = opt_state->n_blocks * opt_state->nodewords;
-	if ((product / opt_state->n_blocks) != opt_state->nodewords) {
+	if (opt_state->n_blocks > UINT_MAX / opt_state->nodewords) {
 		/*
 		 * XXX - just punt and don't try to optimize?
 		 * In practice, this is unlikely to happen with
@@ -2620,34 +2619,35 @@ opt_init(opt_state_t *opt_state, struct icode *ic)
 		 */
 		opt_error(opt_state, "filter is too complex to optimize");
 	}
+	product = opt_state->n_blocks * opt_state->nodewords;
 
 	/*
 	 * Make sure the total memory required for that doesn't
 	 * overflow.
 	 */
-	block_memsize = (size_t)2 * product * sizeof(*opt_state->space);
-	if ((block_memsize / product) != 2 * sizeof(*opt_state->space)) {
+	if ((size_t)product > SIZE_MAX / (2 * sizeof(*opt_state->space))) {
 		opt_error(opt_state, "filter is too complex to optimize");
 	}
+	block_memsize = (size_t)2 * product * sizeof(*opt_state->space);
 
 	/*
 	 * Make sure opt_state->n_edges * opt_state->edgewords fits
 	 * in a u_int; we use it as a u_int number-of-iterations
 	 * value.
 	 */
-	product = opt_state->n_edges * opt_state->edgewords;
-	if ((product / opt_state->n_edges) != opt_state->edgewords) {
+	if (opt_state->n_edges > UINT_MAX / opt_state->edgewords) {
 		opt_error(opt_state, "filter is too complex to optimize");
 	}
+	product = opt_state->n_edges * opt_state->edgewords;
 
 	/*
 	 * Make sure the total memory required for that doesn't
 	 * overflow.
 	 */
-	edge_memsize = (size_t)product * sizeof(*opt_state->space);
-	if (edge_memsize / product != sizeof(*opt_state->space)) {
+	if ((size_t)product > SIZE_MAX / sizeof(*opt_state->space)) {
 		opt_error(opt_state, "filter is too complex to optimize");
 	}
+	edge_memsize = (size_t)product * sizeof(*opt_state->space);
 
 	/*
 	 * Make sure the total memory required for both of them doesn't

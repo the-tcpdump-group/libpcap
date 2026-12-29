@@ -27,6 +27,7 @@
 
 #include <errno.h>
 #include <memory.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -640,9 +641,9 @@ add_interface(pcap_t *p, struct interface_description_block *idbp,
 			 * It's not currently empty; double its size.
 			 * (Perhaps overkill once we have a lot of interfaces.)
 			 *
-			 * Check for overflow if we double it.
+			 * Check for overflow before doubling it.
 			 */
-			if (ps->ifaces_size * 2 < ps->ifaces_size) {
+			if (ps->ifaces_size > UINT32_MAX / 2) {
 				/*
 				 * The maximum number of interfaces before
 				 * ps->ifaces_size overflows is the largest
@@ -663,14 +664,14 @@ add_interface(pcap_t *p, struct interface_description_block *idbp,
 
 			/*
 			 * Now make sure that's not so big that it overflows
-			 * if we multiply by sizeof (struct pcap_ng_if).
+			 * size_t if we multiply by sizeof (struct pcap_ng_if).
 			 *
 			 * That can happen on 32-bit platforms, with a 32-bit
 			 * size_t; it shouldn't happen on 64-bit platforms,
 			 * with a 64-bit size_t, as new_ifaces_size is
 			 * 32 bits.
 			 */
-			if (new_ifaces_size * sizeof (struct pcap_ng_if) < new_ifaces_size) {
+			if ((size_t)new_ifaces_size > SIZE_MAX / sizeof (struct pcap_ng_if)) {
 				/*
 				 * As this fails only with 32-bit size_t,
 				 * the multiplication was 32x32->32, and
