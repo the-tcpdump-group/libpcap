@@ -438,15 +438,15 @@ pcap_t* pcap_hopen_offline(intptr_t osfd, char *errbuf)
 bpf_u_int32
 pcapint_adjust_snapshot(bpf_u_int32 linktype, bpf_u_int32 snaplen)
 {
-	if (snaplen == 0 || snaplen > INT_MAX) {
+	if (snaplen == 0 || snaplen > max_snaplen_for_dlt(linktype)) {
 		/*
 		 * Bogus snapshot length; use the maximum for this
-		 * link-layer type as a fallback.
-		 *
-		 * XXX - we don't clamp snapshot lengths that are
-		 * <= INT_MAX but > max_snaplen_for_dlt(linktype),
-		 * so a capture file could cause us to allocate
-		 * a Really Big Buffer.
+		 * link-layer type as a fallback.  Clamping here, in
+		 * the one place both savefile readers use, means a
+		 * crafted capture file cannot make pcap_snapshot()
+		 * report a value (up to INT_MAX) far beyond the
+		 * largest packet either reader will deliver, which
+		 * callers may use to size their own buffers.
 		 */
 		snaplen = max_snaplen_for_dlt(linktype);
 	}

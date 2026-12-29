@@ -869,7 +869,8 @@ pcap_ng_check_header(const uint8_t *magic, FILE *fp, u_int precision,
 	 * Check the sanity of the total length.
 	 */
 	if (total_length < sizeof(*bhdrp) + sizeof(*shbp) + sizeof(struct block_trailer) ||
-            (total_length > BT_SHB_INSANE_MAX)) {
+            (total_length > BT_SHB_INSANE_MAX) ||
+            (total_length % 4) != 0) {
 		snprintf(errbuf, PCAP_ERRBUF_SIZE,
 		    "Section Header Block in pcapng dump file has invalid length %zu < _%u_ < %u (BT_SHB_INSANE_MAX)",
 		    sizeof(*bhdrp) + sizeof(*shbp) + sizeof(struct block_trailer),
