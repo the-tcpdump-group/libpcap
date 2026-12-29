@@ -195,6 +195,9 @@ pcap_netmap_ioctl(pcap_t *p, u_long what, uint32_t *if_flags)
 	if (error) {
 		pcapint_fmt_errmsg_for_errno(p->errbuf, PCAP_ERRBUF_SIZE,
 		    errno, "ioctl() request 0x%lx (%s)", what, reqstr);
+#ifdef __linux__
+		close(fd);
+#endif /* __linux__ */
 		return PCAP_ERROR;
 	} else {
 		switch (what) {
