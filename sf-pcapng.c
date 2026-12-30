@@ -671,6 +671,7 @@ add_interface(pcap_t *p, struct interface_description_block *idbp,
 			 * with a 64-bit size_t, as new_ifaces_size is
 			 * 32 bits.
 			 */
+#if SIZE_MAX <= UINT32_MAX
 			if ((size_t)new_ifaces_size > SIZE_MAX / sizeof (struct pcap_ng_if)) {
 				/*
 				 * As this fails only with 32-bit size_t,
@@ -686,6 +687,7 @@ add_interface(pcap_t *p, struct interface_description_block *idbp,
 				    0xFFFFFFFFU / ((u_int)sizeof (struct pcap_ng_if)));
 				return (0);
 			}
+#endif
 			new_ifaces = realloc(ps->ifaces, new_ifaces_size * sizeof (struct pcap_ng_if));
 		}
 		if (new_ifaces == NULL) {

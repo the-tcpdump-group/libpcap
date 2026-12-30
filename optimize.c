@@ -2625,9 +2625,11 @@ opt_init(opt_state_t *opt_state, struct icode *ic)
 	 * Make sure the total memory required for that doesn't
 	 * overflow.
 	 */
+#if SIZE_MAX <= UINT_MAX
 	if ((size_t)product > SIZE_MAX / (2 * sizeof(*opt_state->space))) {
 		opt_error(opt_state, "filter is too complex to optimize");
 	}
+#endif
 	block_memsize = (size_t)2 * product * sizeof(*opt_state->space);
 
 	/*
@@ -2644,9 +2646,11 @@ opt_init(opt_state_t *opt_state, struct icode *ic)
 	 * Make sure the total memory required for that doesn't
 	 * overflow.
 	 */
+#if SIZE_MAX <= UINT_MAX
 	if ((size_t)product > SIZE_MAX / sizeof(*opt_state->space)) {
 		opt_error(opt_state, "filter is too complex to optimize");
 	}
+#endif
 	edge_memsize = (size_t)product * sizeof(*opt_state->space);
 
 	/*
