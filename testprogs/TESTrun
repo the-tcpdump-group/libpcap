@@ -29655,6 +29655,19 @@ my @filter_accept_blocks = (
 #   "filtertest -r", this should not have too many packets
 # * results (mandatory, array): the list of program filter results to expect
 my @filter_apply_blocks = (
+	# The optimizer must not rewrite an indirect load with a known
+	# constant index as an absolute load if the sum of the index and
+	# the instruction offset would overflow 32 bits (here
+	# 4294967282 + 14 == 2^32 on Ethernet): the wrapped absolute
+	# offset 0 would match the first destination MAC byte (0xff in
+	# carp.pcap), whereas the indirect load is out of range and
+	# must not match any packet, optimized or not.
+	{
+		name => 'optimizer_ind_load_offset_overflow',
+		savefile => 'carp.pcap',
+		expr => 'ip[4294967282] == 0xff',
+		results => [0, 0, 0, 0, 0],
+	},
 	{
 		name => 'pppoed_nullary_on_ctp',
 		savefile => 'loopback.pcap',
