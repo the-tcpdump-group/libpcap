@@ -1562,7 +1562,13 @@ get_ts_support(const char *device, pcap_t *p, char *ebuf)
 			 * num_ts_modes time stamp types.
 			 */
 			num_ts_modes = ts_modes[0];
-			modes = (ULONG *)malloc((1 + num_ts_modes) * sizeof(ULONG));
+			if ((size_t)num_ts_modes > (SIZE_MAX / sizeof(ULONG)) - 1) {
+				snprintf(ebuf, PCAP_ERRBUF_SIZE,
+				    "PacketGetTimestampModes() count overflow");
+				status = -1;
+				break;
+			}
+			modes = (ULONG *)malloc((1 + (size_t)num_ts_modes) * sizeof(ULONG));
 			if (modes == NULL) {
 				/* Out of memory. */
 				pcapint_fmt_errmsg_for_errno(ebuf, PCAP_ERRBUF_SIZE, errno, "malloc");
@@ -1607,7 +1613,13 @@ get_ts_support(const char *device, pcap_t *p, char *ebuf)
 		 * PCAP_TSTAMP_HOST (default) plus
 		 * the explicitly specified modes.
 		 */
-		p->tstamp_type_list = malloc((1 + num_ts_modes) * sizeof(u_int));
+		if ((size_t)num_ts_modes > (SIZE_MAX / sizeof(u_int)) - 1) {
+			snprintf(ebuf, PCAP_ERRBUF_SIZE,
+			    "PacketGetTimestampModes() list count overflow");
+			status = -1;
+			break;
+		}
+		p->tstamp_type_list = malloc((1 + (size_t)num_ts_modes) * sizeof(u_int));
 		if (p->tstamp_type_list == NULL) {
 			pcapint_fmt_errmsg_for_errno(ebuf, PCAP_ERRBUF_SIZE, errno, "malloc");
 			status = -1;

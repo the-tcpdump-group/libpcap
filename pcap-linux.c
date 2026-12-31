@@ -3423,7 +3423,13 @@ retry:
 
 	/* allocate a ring for each frame header pointer*/
 	handle->cc = req.tp_frame_nr;
-	handle->buffer = malloc(handle->cc * sizeof(union thdr *));
+	if ((size_t)handle->cc > SIZE_MAX / sizeof(union thdr *)) {
+		snprintf(handle->errbuf, PCAP_ERRBUF_SIZE,
+		    "can't allocate ring of frame headers: size overflow");
+		destroy_ring(handle);
+		return PCAP_ERROR;
+	}
+	handle->buffer = malloc((size_t)handle->cc * sizeof(union thdr *));
 	if (!handle->buffer) {
 		pcapint_fmt_errmsg_for_errno(handle->errbuf, PCAP_ERRBUF_SIZE,
 		    errno, "can't allocate ring of frame headers");
