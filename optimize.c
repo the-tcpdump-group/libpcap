@@ -1202,7 +1202,19 @@ opt_stmt(opt_state_t *opt_state, struct stmt *s, bpf_u_int32 val[], int alter)
 	case OPCODE_LOAD(BPF_H, BPF_IND):
 	case OPCODE_LOAD(BPF_B, BPF_IND):
 		v = val[X_ATOM];
-		if (alter && opt_state->vmap[v].is_const) {
+		if (alter && opt_state->vmap[v].is_const &&
+		    opt_state->vmap[v].const_val <= UINT32_MAX - s->k) {
+			/*
+			 * The index register holds a known constant and
+			 * adding it to the instruction offset does not
+			 * overflow 32 bits, so the indirect load can be
+			 * rewritten as an absolute load.  If the sum
+			 * would overflow, the load must stay indirect:
+			 * the interpreter (and kernel BPF) rejects an
+			 * out-of-range indirect load, whereas the wrapped
+			 * absolute offset would load from a small offset
+			 * near the beginning of the packet instead.
+			 */
 			s->code = OPCODE_LOAD(BPF_SIZE(s->code), BPF_ABS);
 			s->k += opt_state->vmap[v].const_val;
 			v = F(opt_state, s->code, s->k, 0L);
