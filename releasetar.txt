@@ -319,6 +319,8 @@ tests/read
 tests/read/linktype-reserved-field-not-zero.pcap
 tests/read/pcap-invalid-version-1.pcap
 tests/read/pcap-invalid-version-2.pcap
+tests/read/pcapng-binary-tsresol-46.pcapng
+tests/read/pcapng-binary-tsresol-63.pcapng
 tests/read/pcapng-invalid-vers-1.pcapng
 tests/read/pcapng-invalid-vers-2.pcapng
 tests/read/shb-option-too-long.pcapng
