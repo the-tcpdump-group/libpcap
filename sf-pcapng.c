@@ -1469,29 +1469,30 @@ found:
 
 	case SCALE_DOWN_BIN:
 		/*
-		 * The interface resolution is greater than what the user
-		 * wants; convert the fractional part to units of the
-		 * resolution the user requested by multiplying by the
-		 * quotient of the user-requested resolution and the
-		 * file-supplied resolution.  We do that by multiplying
-		 * by the user-requested resolution and dividing by the
-		 * file-supplied resolution, as the quotient might not
-		 * fit in an integer.
-		 *
-		 * The file-supplied resolution is a power of 2, so the
-		 * quotient is not an integer, and neither is its
-		 * reciprocal, so, in order to do this entirely with
-		 * integer arithmetic, we multiply by the user-requested
-		 * resolution and divide by the file-supplied resolution.
-		 *
-		 * XXX - Is there something clever we could do here,
-		 * given that we know that the file-supplied resolution
-		 * is a power of 2?  Doing a multiplication followed by
-		 * a division runs the risk of overflowing, and involves
-		 * two non-simple arithmetic operations.
+		 * The file-supplied resolution is a power of two.
+		 * Scale the fractional timestamp to the requested
+		 * precision without overflowing a 64-bit product.
 		 */
-		frac *= ps->user_tsresol;
-		frac /= ps->ifaces[interface_id].tsresol;
+		{
+			uint64_t resolution = ps->ifaces[interface_id].tsresol;
+			uint64_t precision = ps->user_tsresol;
+
+			if (frac <= UINT64_MAX / precision) {
+				frac = (frac * precision) / resolution;
+			} else {
+				/*
+				 * Here resolution exceeds 2^32. Split frac
+				 * using resolution / 2^32 so that both
+				 * intermediate products fit in 64 bits.
+				 */
+				uint64_t scale = resolution >> 32;
+				uint64_t high = frac / scale;
+				uint64_t low = frac % scale;
+
+				frac = (high * precision +
+				    (low * precision) / scale) >> 32;
+			}
+		}
 		break;
 	}
 #ifdef _WIN32

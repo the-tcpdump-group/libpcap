@@ -37643,6 +37643,20 @@ my $usb_linux_bereader = '
 ';
 
 my @read_accept_tests = (
+	# High binary timestamp resolutions must not overflow while
+	# converting to microsecond precision.
+	{
+		name => 'pcapng_binary_tsresol_46',
+		savefile => 'pcapng-binary-tsresol-46.pcapng',
+		metadata => 'all',
+		expect => "pcap version 1.0, little-endian, linktype EN10MB, snaplen 65535\nsecs 0, frac 250000, caplen 1, len 1:\nsecs 0, frac 500000, caplen 1, len 1:\n",
+	},
+	{
+		name => 'pcapng_binary_tsresol_63',
+		savefile => 'pcapng-binary-tsresol-63.pcapng',
+		metadata => 'all',
+		expect => "pcap version 1.0, little-endian, linktype EN10MB, snaplen 65535\nsecs 0, frac 500000, caplen 1, len 1:\n",
+	},
 	# These test to make sure we produce the right output
 	# for both little-endian and big-endian Linux USB captures
 	# when reading them on both little-endian and big-endian
