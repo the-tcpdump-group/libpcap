@@ -2341,10 +2341,8 @@ rpcap_setup_session(const char *source, struct pcap_rmtauth *auth,
 	int type;
 	int auth_result;
 	char userinfo[PCAP_BUF_SIZE+1];
-#if RPCAP_USE_USERINFO
 	char username[PCAP_BUF_SIZE], password[PCAP_BUF_SIZE];
 	struct pcap_rmtauth urlauth;		/* credentials from the URL, if there are any */
-#endif // RPCAP_USE_USERINFO
 	struct activehosts *activeconn;		/* active connection, if there is one */
 	int error;				/* 1 if rpcap_remoteact_getsock got an error */
 
@@ -2381,7 +2379,6 @@ rpcap_setup_session(const char *source, struct pcap_rmtauth *auth,
 		return -1;
 	}
 
-#if RPCAP_USE_USERINFO
 	/*
 	 * If the caller didn't supply credentials, use the ones from the
 	 * URL, if there are any.  The parser has already checked them;
@@ -2398,7 +2395,6 @@ rpcap_setup_session(const char *source, struct pcap_rmtauth *auth,
 		urlauth.password = password;
 		auth = &urlauth;
 	}
-#endif // RPCAP_USE_USERINFO
 
 	/* Warning: this call can be the first one called by the user. */
 	/* For this reason, we have to initialize the Winsock support. */

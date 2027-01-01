@@ -177,14 +177,6 @@ extern int pcapint_mmap_32bit;
 #define MAXIMUM_SNAPLEN		262144
 
 /*
- * Whether to authenticate with the user name and the password from an
- * rpcap:// or rpcaps:// URL if the caller has not supplied credentials.
- * pcapint_parsesrcstr_ex() validates the userinfo and
- * pcapint_parse_userinfo() decodes it before the connection is made.
- */
-#define RPCAP_USE_USERINFO 0
-
-/*
  * Locale-independent macros for testing character types.
  * These can be passed any integral value, without worrying about, for
  * example, sign-extending char values, unlike the C macros.

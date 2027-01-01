@@ -17,6 +17,7 @@ DayOfTheWeek, Month DD, YYYY / The Tcpdump Group
       Reject a source string if its user information, host, port or
         name is too long, rather than truncate it.
       Reject a source string if its user information is malformed.
+      Support user names and passwords in rpcap:// and rpcaps:// URLs.
     HP-UX:
       Fix so that it compiles. (Addresses the issue pointed out in pull
        request #1856.)
