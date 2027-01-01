@@ -13,6 +13,9 @@ DayOfTheWeek, Month DD, YYYY / The Tcpdump Group
        that maps to a DLT_ with a possibly-different numerical value
        than that of the linktype). (Addresses the issue pointed out in
        pull request #1766.)
+    rpcap:
+      Reject a source string if its user information, host, port or
+        name is too long, rather than truncate it.
     HP-UX:
       Fix so that it compiles. (Addresses the issue pointed out in pull
        request #1856.)

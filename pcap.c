@@ -2164,11 +2164,30 @@ pcap_createsrcstr(char *source, int type, const char *host, const char *port,
 	return (pcapint_createsrcstr_ex(source, type, NULL, host, port, name, 0, errbuf));
 }
 
+/*
+ * Copy a part of a parsed source string to a caller's buffer, which is
+ * PCAP_BUF_SIZE bytes long.  Fail if it doesn't fit: a truncated part
+ * would stand for a different user, host, port or device.
+ */
+static int
+copy_source_part(char *dst, const char *src, const char *what, char *errbuf)
+{
+	if (dst == NULL || src == NULL)
+		return (0);
+	if (pcapint_strlcpy(dst, src, PCAP_BUF_SIZE) >= PCAP_BUF_SIZE) {
+		snprintf(errbuf, PCAP_ERRBUF_SIZE,
+		    "The %s in the source string is too long.", what);
+		return (-1);
+	}
+	return (0);
+}
+
 int
 pcapint_parsesrcstr_ex(const char *source, int *type, char *userinfo, char *host,
     char *port, char *name, unsigned char *uses_ssl, char *errbuf)
 {
 	char *scheme, *tmpuserinfo, *tmphost, *tmpport, *tmppath;
+	int status;
 
 	/* Initialization stuff */
 	if (userinfo)
@@ -2195,15 +2214,14 @@ pcapint_parsesrcstr_ex(const char *source, int *type, char *userinfo, char *host
 		/*
 		 * Local device.
 		 */
-		if (name && tmppath)
-			pcapint_strlcpy(name, tmppath, PCAP_BUF_SIZE);
+		status = copy_source_part(name, tmppath, "device name", errbuf);
 		if (type)
 			*type = PCAP_SRC_IFLOCAL;
 		free(tmppath);
 		free(tmpport);
 		free(tmphost);
 		free(tmpuserinfo);
-		return (0);
+		return (status);
 	}
 
 	int is_rpcap = 0;
@@ -2221,14 +2239,14 @@ pcapint_parsesrcstr_ex(const char *source, int *type, char *userinfo, char *host
 		 * pcap_parse_source() has already handled the case of
 		 * rpcap[s]://device
 		 */
-		if (userinfo && tmpuserinfo)
-			pcapint_strlcpy(userinfo, tmpuserinfo, PCAP_BUF_SIZE);
-		if (host && tmphost)
-			pcapint_strlcpy(host, tmphost, PCAP_BUF_SIZE);
-		if (port && tmpport)
-			pcapint_strlcpy(port, tmpport, PCAP_BUF_SIZE);
-		if (name && tmppath)
-			pcapint_strlcpy(name, tmppath, PCAP_BUF_SIZE);
+		if (copy_source_part(userinfo, tmpuserinfo, "userinfo",
+		    errbuf) == -1 ||
+		    copy_source_part(host, tmphost, "host name", errbuf) == -1 ||
+		    copy_source_part(port, tmpport, "port", errbuf) == -1 ||
+		    copy_source_part(name, tmppath, "device name", errbuf) == -1)
+			status = -1;
+		else
+			status = 0;
 		if (type)
 			*type = PCAP_SRC_IFREMOTE;
 		free(tmppath);
@@ -2236,15 +2254,14 @@ pcapint_parsesrcstr_ex(const char *source, int *type, char *userinfo, char *host
 		free(tmphost);
 		free(tmpuserinfo);
 		free(scheme);
-		return (0);
+		return (status);
 	}
 
 	if (strcmp(scheme, "file") == 0) {
 		/*
 		 * file://
 		 */
-		if (name && tmppath)
-			pcapint_strlcpy(name, tmppath, PCAP_BUF_SIZE);
+		status = copy_source_part(name, tmppath, "file name", errbuf);
 		if (type)
 			*type = PCAP_SRC_FILE;
 		free(tmppath);
@@ -2252,7 +2269,7 @@ pcapint_parsesrcstr_ex(const char *source, int *type, char *userinfo, char *host
 		free(tmphost);
 		free(tmpuserinfo);
 		free(scheme);
-		return (0);
+		return (status);
 	}
 
 	/*
