@@ -2315,84 +2315,6 @@ novers:
 	return -1;
 }
 
-#if RPCAP_USE_USERINFO
-/* non-alphanumeric unreserved characters plus sub-delims (RFC3986) */
-static const char userinfo_allowed_symbols[] = "-._~!&'()*+,;=";
-
-/*
- * This function is a thin wrapper around rpcap_doauth which will use an auth
- * struct created from a username and password parsed out of the userinfo
- * portion of a URI.
- */
-static int rpcap_doauth_userinfo(PCAP_SOCKET sockctrl, SSL *ssl, uint8_t *ver,
-    int *byte_swapped, const char *userinfo, char *errbuf)
-{
-	struct pcap_rmtauth auth;
-	const char *ptr;
-	char *buf, username[256], password[256];
-
-	auth.type = RPCAP_RMTAUTH_PWD;
-	auth.username = username;
-	auth.password = password;
-	buf = username;
-
-	username[0] = password[0] = '\0';
-
-	if ((ptr = userinfo) != NULL)
-	{
-		// FIXME: 'pos' is not limited to the sizes of 'username' and 'password'.
-		for (int pos = -1; (buf[++pos] = *ptr) != '\0'; ++ptr)
-		{
-			/* handle %xx encoded characters */
-			if (*ptr == '%')
-			{
-				/* the pedantic thing to do here would be throwing an error on
-				 * a sequence like '%hi', however a lot of common tools just accept
-				 * such malarkey, so... probably it will be fine? */
-				if (sscanf(ptr, "%%%02hhx", (unsigned char *)(buf+pos)) == 1)
-					ptr += 2;
-				/* other implementations aside, rejecting null bytes seems prudent */
-				if (buf[pos] == '\0')
-				{
-					snprintf(errbuf, PCAP_ERRBUF_SIZE, "Invalid escape '%%00' in userinfo");
-					return -1;
-				}
-			}
-			else if (*ptr == ':' && buf == username)
-			{
-				/* terminate username string and switch to password string */
-				buf[pos] = '\0';
-				buf = password;
-				pos = -1;
-			}
-			/* constrain to characters allowed by RFC3986 */
-			else if (*ptr >= 'A' && *ptr <= 'Z')
-				continue;
-			else if (*ptr >= 'a' && *ptr <= 'z')
-				continue;
-			else if (*ptr >= '0' && *ptr <= '9')
-				continue;
-			else if (*ptr < ' ' || *ptr > '~')
-			{
-				snprintf(errbuf, PCAP_ERRBUF_SIZE, "Invalid character '\\%o' in userinfo", *ptr);
-				return -1;
-			}
-			else if (strchr(userinfo_allowed_symbols, *ptr) == NULL)
-			{
-				snprintf(errbuf, PCAP_ERRBUF_SIZE, "Invalid character '%c' in userinfo", *ptr);
-				return -1;
-			}
-		}
-
-		return rpcap_doauth(sockctrl, ssl, ver, byte_swapped, &auth,
-		    errbuf);
-	}
-
-	return rpcap_doauth(sockctrl, ssl, ver, byte_swapped, NULL, errbuf);
-}
-#endif // RPCAP_USE_USERINFO
-
-
 /* We don't currently support non-blocking mode. */
 static int
 pcap_getnonblock_rpcap(pcap_t *p)
@@ -2419,6 +2341,10 @@ rpcap_setup_session(const char *source, struct pcap_rmtauth *auth,
 	int type;
 	int auth_result;
 	char userinfo[PCAP_BUF_SIZE+1];
+#if RPCAP_USE_USERINFO
+	char username[PCAP_BUF_SIZE], password[PCAP_BUF_SIZE];
+	struct pcap_rmtauth urlauth;		/* credentials from the URL, if there are any */
+#endif // RPCAP_USE_USERINFO
 	struct activehosts *activeconn;		/* active connection, if there is one */
 	int error;				/* 1 if rpcap_remoteact_getsock got an error */
 
@@ -2454,6 +2380,25 @@ rpcap_setup_session(const char *source, struct pcap_rmtauth *auth,
 		    "TLS not supported with UDP forward of remote packets");
 		return -1;
 	}
+
+#if RPCAP_USE_USERINFO
+	/*
+	 * If the caller didn't supply credentials, use the ones from the
+	 * URL, if there are any.  The parser has already checked them;
+	 * get them now, so that nothing about them can fail after the
+	 * connection has been made.
+	 */
+	if (auth == NULL && *userinfo != '\0')
+	{
+		if (pcapint_parse_userinfo(userinfo, username, sizeof(username),
+		    password, sizeof(password), errbuf) == -1)
+			return -1;
+		urlauth.type = RPCAP_RMTAUTH_PWD;
+		urlauth.username = username;
+		urlauth.password = password;
+		auth = &urlauth;
+	}
+#endif // RPCAP_USE_USERINFO
 
 	/* Warning: this call can be the first one called by the user. */
 	/* For this reason, we have to initialize the Winsock support. */
@@ -2535,18 +2480,8 @@ rpcap_setup_session(const char *source, struct pcap_rmtauth *auth,
 #endif
 		}
 
-#if RPCAP_USE_USERINFO
-		if (auth == NULL && *userinfo != '\0')
-		{
-			auth_result = rpcap_doauth_userinfo(*sockctrlp, *sslp,
-			    protocol_versionp, byte_swappedp, userinfo, errbuf);
-		}
-		else
-#endif // RPCAP_USE_USERINFO
-		{
-			auth_result = rpcap_doauth(*sockctrlp, *sslp,
-			    protocol_versionp, byte_swappedp, auth, errbuf);
-		}
+		auth_result = rpcap_doauth(*sockctrlp, *sslp,
+		    protocol_versionp, byte_swappedp, auth, errbuf);
 
 		if (auth_result == -1)
 		{

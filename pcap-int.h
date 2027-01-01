@@ -177,13 +177,10 @@ extern int pcapint_mmap_32bit;
 #define MAXIMUM_SNAPLEN		262144
 
 /*
- * Do not enable this feature!  rpcap_doauth_userinfo() is subject to a stack
- * buffer overflow and must be either reimplemented or removed.  Specifically,
- * here "reimplemented" besides the obvious buffer management matters means
- * rejecting an URL with malformed credentials as soon as possible rather than
- * after establishing the TCP connection.  That would require to resolve the
- * current layering violation between the URL parsing code and the network
- * protocol code.
+ * Whether to authenticate with the user name and the password from an
+ * rpcap:// or rpcaps:// URL if the caller has not supplied credentials.
+ * pcapint_parsesrcstr_ex() validates the userinfo and
+ * pcapint_parse_userinfo() decodes it before the connection is made.
  */
 #define RPCAP_USE_USERINFO 0
 
