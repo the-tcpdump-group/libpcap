@@ -123,6 +123,14 @@
    */
   #define ARPHRD_LAPD 8445
 #endif
+#ifndef ARPHRD_PFLOG
+  /*
+   * ARPHRD_PFLOG is unofficial as well.  It is used by nft-pflogd, which
+   * makes packets logged by nftables available on a TUN interface in the
+   * format of OpenBSD's pflog: https://github.com/hboetes/nft-pflogd
+   */
+  #define ARPHRD_PFLOG 65000
+#endif
 
 #include <poll.h>
 #include <dirent.h>
@@ -2388,6 +2396,17 @@ static int map_arphrd_to_dlt(pcap_t *handle, int arptype,
 	case ARPHRD_LAPD:
 		/* Don't expect IP packet out of this interfaces... */
 		handle->linktype = DLT_LINUX_LAPD;
+		break;
+
+	case ARPHRD_PFLOG:
+		handle->linktype = DLT_PFLOG;
+		/*
+		 * The address family in the header is a BSD one, so that
+		 * the packets look the same as those from a BSD.  For IPv6
+		 * that isn't the AF_INET6 of Linux, so filters must not
+		 * look for that, even though this is a live capture.
+		 */
+		handle->bpf_codegen_flags |= BPF_OFFLINE_AF_HANDLING;
 		break;
 
 	case ARPHRD_NONE:
