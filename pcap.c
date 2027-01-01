@@ -83,6 +83,7 @@
 #include "pcap-int.h"
 
 #include "optimize.h"
+#include "nametoaddr.h"
 
 #ifdef HAVE_DAG_API
 #include "pcap-dag.h"
@@ -1692,6 +1693,104 @@ get_substring(const char *p, size_t len, char *ebuf)
 }
 
 /*
+ * Check one part of the user information from a URL (the user name or
+ * the password) against RFC 3986 and, unless buf is NULL, store it in
+ * buf with the percent-encoding undone.
+ *
+ * Return 0 on success.  Otherwise set ebuf to an error string and
+ * return -1.
+ */
+static int
+decode_userinfo(const char *p, size_t len, char *buf, size_t bufsize,
+    char *ebuf)
+{
+	/* What "unreserved" and "sub-delims" allow besides ALPHA and DIGIT. */
+	static const char symbols[] = "-._~!$&'()*+,;=";
+	size_t i, buflen = 0;
+	u_char c;
+
+	for (i = 0; i < len; i++) {
+		c = (u_char)p[i];
+		if (c == '%') {
+			/*
+			 * pct-encoded = "%" HEXDIG HEXDIG
+			 */
+			if (len - i < 3 || !PCAP_ISXDIGIT(p[i + 1]) ||
+			    !PCAP_ISXDIGIT(p[i + 2])) {
+				snprintf(ebuf, PCAP_ERRBUF_SIZE,
+				    "Invalid escape in userinfo");
+				return (-1);
+			}
+			c = (u_char)(pcapint_xdtoi((u_char)p[i + 1]) << 4 |
+			    pcapint_xdtoi((u_char)p[i + 2]));
+			if (c == '\0') {
+				/*
+				 * This would cut the string short.
+				 */
+				snprintf(ebuf, PCAP_ERRBUF_SIZE,
+				    "Invalid escape '%%00' in userinfo");
+				return (-1);
+			}
+			i += 2;
+		} else if (c < ' ' || c > '~') {
+			snprintf(ebuf, PCAP_ERRBUF_SIZE,
+			    "Invalid character 0x%02x in userinfo", c);
+			return (-1);
+		} else if (!PCAP_ISALNUM(c) && c != ':' &&
+		    strchr(symbols, c) == NULL) {
+			snprintf(ebuf, PCAP_ERRBUF_SIZE,
+			    "Invalid character '%c' in userinfo", c);
+			return (-1);
+		}
+		if (buf != NULL) {
+			if (buflen >= bufsize)
+				goto toolong;
+			buf[buflen++] = (char)c;
+		}
+	}
+	if (buf != NULL) {
+		if (buflen >= bufsize)
+			goto toolong;
+		buf[buflen] = '\0';
+	}
+	return (0);
+
+toolong:
+	snprintf(ebuf, PCAP_ERRBUF_SIZE, "The userinfo is too long");
+	return (-1);
+}
+
+/*
+ * Check the user information from a URL against RFC 3986:
+ *
+ *   userinfo    = *( unreserved / pct-encoded / sub-delims / ":" )
+ *
+ * and split it at the first colon into a user name and a password,
+ * with the percent-encoding undone.  If username or password is NULL,
+ * that part is checked, but not stored.
+ *
+ * Return 0 on success.  Otherwise set ebuf to an error string and
+ * return -1.
+ */
+int
+pcapint_parse_userinfo(const char *userinfo, char *username,
+    size_t username_size, char *password, size_t password_size, char *ebuf)
+{
+	size_t username_len;
+	const char *passwordp;
+
+	username_len = strcspn(userinfo, ":");
+	passwordp = userinfo + username_len;
+	if (*passwordp == ':')
+		passwordp++;
+	if (decode_userinfo(userinfo, username_len, username, username_size,
+	    ebuf) == -1)
+		return (-1);
+	return (decode_userinfo(passwordp, strlen(passwordp), password,
+	    password_size, ebuf));
+}
+
+/*
  * Parse a capture source that might be a URL.
  *
  * If the source is not a URL, *schemep, *userinfop, *hostp, and *portp
@@ -1708,8 +1807,8 @@ get_substring(const char *p, size_t len, char *ebuf)
  *    *schemep is set to point to an allocated string containing the scheme;
  *
  *    if user information is present in the URL, *userinfop is set to point
- *    to an allocated string containing the user information, otherwise
- *    it's set to NULL;
+ *    to an allocated string containing the user information, which has
+ *    been checked, but is still percent-encoded, otherwise it's set to NULL;
  *
  *    if host information is present in the URL, *hostp is set to point
  *    to an allocated string containing the host information, otherwise
@@ -1935,6 +2034,31 @@ pcap_parse_source(const char *source, char **schemep, char **userinfop,
 			return (-1);
 		}
 		parsep = atsignp + 1;
+
+		/*
+		 * Reject malformed user information here rather than
+		 * leave it to whatever uses it later.
+		 */
+		if (pcapint_parse_userinfo(userinfo, NULL, 0, NULL, 0,
+		    ebuf) == -1) {
+			free(userinfo);
+			free(authority);
+			free(scheme);
+			return (-1);
+		}
+
+		/*
+		 * A host can't include an @, so a second one means it
+		 * isn't clear where the user information ends.
+		 */
+		if (strchr(parsep, '@') != NULL) {
+			snprintf(ebuf, PCAP_ERRBUF_SIZE,
+			    "Extra @ after userinfo in URL");
+			free(userinfo);
+			free(authority);
+			free(scheme);
+			return (-1);
+		}
 	} else {
 		/*
 		 * No.
@@ -2325,6 +2449,15 @@ pcap_parsesrcstr(const char *source _U_, int *type _U_, char *host _U_,
     char *port _U_, char *name _U_, char *errbuf)
 {
 	snprintf(errbuf, PCAP_ERRBUF_SIZE, "%s() is not supported", __func__);
+	return (-1);
+}
+
+int
+pcapint_parse_userinfo(const char *userinfo _U_, char *username _U_,
+    size_t username_size _U_, char *password _U_, size_t password_size _U_,
+    char *ebuf)
+{
+	snprintf(ebuf, PCAP_ERRBUF_SIZE, "%s() is not supported", __func__);
 	return (-1);
 }
 

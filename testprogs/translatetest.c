@@ -12,7 +12,8 @@
 #include "pcap/namedb.h"
 // pcapint_atodn() and pcapint_atoan()
 #include "nametoaddr.h"
-// pcapint_parsesrcstr_ex() and pcapint_createsrcstr_ex()
+// pcapint_parsesrcstr_ex(), pcapint_createsrcstr_ex() and
+// pcapint_parse_userinfo()
 #include "pcap-int.h"
 #include "pcap-util.h" // PCAP_BSWAP_16() etc.
 #include "portability-exec.h"
@@ -158,6 +159,21 @@ test_pcapint_parsesrcstr_ex(const char *arg)
 		return EX_DATAERR;
 	}
 	printf("OK: %s\n", source);
+	return EX_OK;
+}
+
+// Same as the above.
+static int
+test_pcapint_parse_userinfo(const char *arg)
+{
+	char username[PCAP_BUF_SIZE] = {0}, password[PCAP_BUF_SIZE] = {0};
+	char errbuf[PCAP_ERRBUF_SIZE] = {0};
+	if (pcapint_parse_userinfo(arg, username, sizeof(username), password,
+	    sizeof(password), errbuf)) {
+		fprintf(stderr, "ERROR: %s\n", errbuf);
+		return EX_DATAERR;
+	}
+	printf("OK: username=\"%s\" password=\"%s\"\n", username, password);
 	return EX_OK;
 }
 
@@ -314,6 +330,7 @@ static const struct {
 	{"pcapint_atoan", 0, test_pcapint_atoan, "ARCnet address"},
 	{"pcap_ether_aton", 0, test_pcap_ether_aton, "MAC-48 address"},
 	{"pcapint_parsesrcstr_ex", 1, test_pcapint_parsesrcstr_ex, "source string"},
+	{"pcapint_parse_userinfo", 0, test_pcapint_parse_userinfo, "userinfo"},
 	{"pcapint_get_decuint/endp", 1, test_pcapint_get_decuint_endp, "unsigned integer"},
 	{"pcapint_get_decuint/noendp", 1, test_pcapint_get_decuint_noendp, "unsigned integer"},
 	{"pcap_statustostr", 0, test_pcap_statustostr, "signed integer"},

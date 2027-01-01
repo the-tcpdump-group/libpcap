@@ -673,6 +673,13 @@ int	pcapint_parsesrcstr_ex(const char *, int *, char *, char *,
     char *, char *, unsigned char *, char *);
 
 /*
+ * Internal interface to check the user information of a source string
+ * and to get the user name and the password out of it.
+ */
+int	pcapint_parse_userinfo(const char *, char *, size_t, char *, size_t,
+    char *);
+
+/*
  * Routine to parse a string containing an unsigned decimal integer,
  * which catches some errors that strtoul() doesn't (strtoul() appears
  * to parse numbers according to the way a C compiler does, so it skips
