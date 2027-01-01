@@ -53,7 +53,7 @@
  * which does not exist in AIX 7, HP-UX 11, GNU/Hurd and Linux (both GNU and
  * musl libc).
  */
-#if defined(HAVE_SOLARIS) || defined(__HAIKU__)
+#ifdef HAVE_SYS_SOCKIO_H
 #include <sys/sockio.h>
 #endif
 
