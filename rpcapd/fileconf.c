@@ -83,6 +83,21 @@ void fileconf_read(void)
 			lineno++;
 
 			linelen = strlen(line);
+			if (linelen == 0)
+			{
+				//
+				// The line begins with a NUL byte, so
+				// strlen() says nothing about where it
+				// ends, and it cannot be a valid parameter
+				// line in any case.  fgets() stops at a
+				// newline, so the rest of the line, if
+				// any, has already been read.
+				//
+				rpcapd_log(LOGPRIO_ERROR,
+				    "%s, line %u begins with a NUL byte",
+				    loadfile, lineno);
+				continue;
+			}
 			if (line[linelen - 1] != '\n')
 			{
 				int c;
