@@ -2210,6 +2210,9 @@ opt_loop(opt_state_t *opt_state, struct icode *ic, int do_stmts)
 		/*
 		 * XXX - optimizer loop detection.
 		 */
+		if (opt_state->work_budget < opt_state->pass_cost)
+			break;
+		opt_state->work_budget -= opt_state->pass_cost;
 		opt_state->non_branch_movement_performed = 0;
 		opt_state->done = 1;
 		find_levels(opt_state, ic);
@@ -2289,7 +2292,9 @@ bpf_optimize(struct icode *ic, char *errbuf)
 	opt_init(&opt_state, ic);
 	opt_loop(&opt_state, ic, 0);
 	opt_loop(&opt_state, ic, 1);
-	intern_blocks(&opt_state, ic);
+	if ((uint64_t)opt_state.n_blocks * opt_state.n_blocks <=
+	    opt_state.work_budget)
+		intern_blocks(&opt_state, ic);
 #ifdef BDEBUG
 	if (pcap_optimizer_debug > 1 || pcap_print_dot_graph) {
 		printf("after intern_blocks()\n");
@@ -2667,6 +2672,12 @@ opt_init(opt_state_t *opt_state, struct icode *ic)
 	}
 
 	/* XXX */
+	opt_state->work_budget = OPT_WORK_BUDGET;
+	opt_state->pass_cost =
+	    (uint64_t)opt_state->n_blocks * opt_state->nodewords +
+	    (uint64_t)opt_state->n_edges * opt_state->edgewords;
+	if (opt_state->pass_cost > opt_state->work_budget)
+		opt_error(opt_state, "filter is too complex to optimize");
 	opt_state->space = (bpf_u_int32 *)malloc(block_memsize + edge_memsize);
 	if (opt_state->space == NULL) {
 		opt_error(opt_state, "malloc");
