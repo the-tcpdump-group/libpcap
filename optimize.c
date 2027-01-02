@@ -172,6 +172,13 @@ pcapint_lowest_set_bit(const uint32_t x)
 #define NOP -1
 
 /*
+ * Bound the total optimizer work for one filter.  A crafted filter
+ * must not be able to keep pcap_compile() busy indefinitely, either
+ * with a huge graph or with passes that keep making progress.
+ */
+#define OPT_WORK_BUDGET 8000000U
+
+/*
  * Register numbers for use-def values.
  * 0 through BPF_MEMWORDS-1 represent the corresponding scratch memory
  * location.  A_ATOM is the accumulator and X_ATOM is the index
@@ -238,6 +245,8 @@ typedef struct {
 	 * such a cycle.
 	 */
 	int non_branch_movement_performed;
+	uint64_t work_budget;
+	uint64_t pass_cost;
 
 	u_int n_blocks;		/* number of blocks in the CFG; guaranteed to be > 0, as it's a RET instruction at a minimum */
 	struct block **blocks;
@@ -2201,6 +2210,9 @@ opt_loop(opt_state_t *opt_state, struct icode *ic, int do_stmts)
 		/*
 		 * XXX - optimizer loop detection.
 		 */
+		if (opt_state->work_budget < opt_state->pass_cost)
+			break;
+		opt_state->work_budget -= opt_state->pass_cost;
 		opt_state->non_branch_movement_performed = 0;
 		opt_state->done = 1;
 		find_levels(opt_state, ic);
@@ -2280,7 +2292,9 @@ bpf_optimize(struct icode *ic, char *errbuf)
 	opt_init(&opt_state, ic);
 	opt_loop(&opt_state, ic, 0);
 	opt_loop(&opt_state, ic, 1);
-	intern_blocks(&opt_state, ic);
+	if ((uint64_t)opt_state.n_blocks * opt_state.n_blocks <=
+	    opt_state.work_budget)
+		intern_blocks(&opt_state, ic);
 #ifdef BDEBUG
 	if (pcap_optimizer_debug > 1 || pcap_print_dot_graph) {
 		printf("after intern_blocks()\n");
@@ -2658,6 +2672,12 @@ opt_init(opt_state_t *opt_state, struct icode *ic)
 	}
 
 	/* XXX */
+	opt_state->work_budget = OPT_WORK_BUDGET;
+	opt_state->pass_cost =
+	    (uint64_t)opt_state->n_blocks * opt_state->nodewords +
+	    (uint64_t)opt_state->n_edges * opt_state->edgewords;
+	if (opt_state->pass_cost > opt_state->work_budget)
+		opt_error(opt_state, "filter is too complex to optimize");
 	opt_state->space = (bpf_u_int32 *)malloc(block_memsize + edge_memsize);
 	if (opt_state->space == NULL) {
 		opt_error(opt_state, "malloc");
