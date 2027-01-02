@@ -208,6 +208,62 @@ struct vmapinfo {
 	bpf_u_int32 const_val;
 };
 
+struct block_stack_entry {
+	struct block *blk;
+	u_char state;
+};
+
+struct block_stack {
+	struct block_stack_entry *entries;
+	size_t len;
+	size_t cap;
+};
+
+static int
+block_stack_push(struct block_stack *st, struct block *blk, u_char state)
+{
+	if (st->len == st->cap) {
+		size_t new_cap;
+		struct block_stack_entry *new_entries;
+
+		if (st->cap == 0) {
+			new_cap = 64;
+		} else {
+			if (st->cap > SIZE_MAX / 2 / sizeof(*st->entries))
+				return -1;
+			new_cap = st->cap * 2;
+		}
+		new_entries = (struct block_stack_entry *)realloc(st->entries,
+		    new_cap * sizeof(*st->entries));
+		if (new_entries == NULL)
+			return -1;
+		st->entries = new_entries;
+		st->cap = new_cap;
+	}
+	st->entries[st->len].blk = blk;
+	st->entries[st->len].state = state;
+	st->len++;
+	return 0;
+}
+
+static int
+block_stack_push_unmarked(struct block_stack *st, const struct icode *ic,
+    struct block *blk)
+{
+	if (blk == NULL || isMarked(ic, blk))
+		return 0;
+	return block_stack_push(st, blk, 0);
+}
+
+static void
+block_stack_free(struct block_stack *st)
+{
+	free(st->entries);
+	st->entries = NULL;
+	st->len = 0;
+	st->cap = 0;
+}
+
 typedef struct {
 	/*
 	 * Place to longjmp to on an error.
@@ -317,6 +373,7 @@ typedef struct {
 	struct vmapinfo *vmap;
 	struct valnode *vnode_base;
 	struct valnode *next_vnode;
+	struct block_stack workstack;
 } opt_state_t;
 
 typedef struct {
@@ -333,11 +390,14 @@ typedef struct {
 	/*
 	 * Some pointers used to convert the basic block form of the code,
 	 * into the array form that BPF requires.  'fstart' will point to
-	 * the allocated array while 'ftail' is used during the recursive
+	 * the allocated array while 'ftail' is used during the post-order
 	 * traversal.
 	 */
 	struct bpf_insn *fstart;
 	struct bpf_insn *ftail;
+	struct block_stack workstack;
+	struct slist **offset;
+	u_int offset_cap;
 } conv_state_t;
 
 static void opt_init(opt_state_t *, struct icode *);
@@ -355,25 +415,53 @@ static void opt_dump(opt_state_t *, struct icode *);
 #endif
 
 static void
-find_levels_r(opt_state_t *opt_state, struct icode *ic, struct block *b)
+find_levels_r(opt_state_t *opt_state, struct icode *ic, struct block *root)
 {
-	int level;
+	struct block_stack *st = &opt_state->workstack;
 
-	if (isMarked(ic, b))
+	st->len = 0;
+	if (root == NULL)
 		return;
+	if (block_stack_push(st, root, 0) < 0)
+		opt_error(opt_state, "realloc");
 
-	Mark(ic, b);
-	b->link = 0;
+	while (st->len > 0) {
+		struct block_stack_entry cur = st->entries[--st->len];
+		struct block *b = cur.blk;
+		int level;
 
-	if (JT(b)) {
-		find_levels_r(opt_state, ic, JT(b));
-		find_levels_r(opt_state, ic, JF(b));
-		level = max(JT(b)->level, JF(b)->level) + 1;
-	} else
-		level = 0;
-	b->level = level;
-	b->link = opt_state->levels[level];
-	opt_state->levels[level] = b;
+		if (cur.state == 0) {
+			if (isMarked(ic, b))
+				continue;
+
+			Mark(ic, b);
+			b->link = 0;
+
+			if (JT(b)) {
+				/*
+				 * Visit JT(b), then JF(b), then assign level
+				 * to b in post-order (matching the original
+				 * recursive order).
+				 */
+				if (block_stack_push(st, b, 1) < 0 ||
+				    block_stack_push_unmarked(st, ic, JF(b)) < 0 ||
+				    block_stack_push_unmarked(st, ic, JT(b)) < 0)
+					opt_error(opt_state, "realloc");
+				continue;
+			}
+			level = 0;
+		} else {
+			int max_child = max(JT(b)->level, JF(b)->level);
+
+			if (max_child < 0 ||
+			    (u_int)max_child >= opt_state->n_blocks - 1U)
+				opt_error(opt_state, "filter is too complex to optimize");
+			level = max_child + 1;
+		}
+		b->level = level;
+		b->link = opt_state->levels[level];
+		opt_state->levels[level] = b;
+	}
 }
 
 /*
@@ -696,7 +784,8 @@ init_val(opt_state_t *opt_state)
 {
 	opt_state->curval = 0;
 	opt_state->next_vnode = opt_state->vnode_base;
-	memset((char *)opt_state->vmap, 0, opt_state->maxval * sizeof(*opt_state->vmap));
+	memset((char *)opt_state->vmap, 0,
+	    (size_t)opt_state->maxval * sizeof(*opt_state->vmap));
 	memset((char *)opt_state->hashtbl, 0, sizeof opt_state->hashtbl);
 }
 
@@ -731,9 +820,13 @@ F(opt_state_t *opt_state, int code, bpf_u_int32 v0, bpf_u_int32 v1)
 	 * increment it before using it as the new value number, which
 	 * means we never assign VAL_UNKNOWN.
 	 *
-	 * XXX - unless we overflow, but we probably won't have 2^32-1
-	 * values; we treat 32 bits as effectively infinite.
+	 * Guard against exceeding the allocated vmap/vnode_base bounds.
 	 */
+	if (opt_state->maxval == 0 ||
+	    opt_state->curval >= opt_state->maxval - 1 ||
+	    (size_t)(opt_state->next_vnode - opt_state->vnode_base) >=
+	    opt_state->maxval)
+		opt_error(opt_state, "filter is too complex to optimize");
 	val = ++opt_state->curval;
 	if (BPF_MODE(code) == BPF_IMM &&
 	    (BPF_CLASS(code) == BPF_LD || BPF_CLASS(code) == BPF_LDX)) {
@@ -2299,13 +2392,26 @@ bpf_optimize(struct icode *ic, char *errbuf)
 }
 
 static void
-make_marks(struct icode *ic, struct block *p)
+make_marks(opt_state_t *opt_state, struct icode *ic, struct block *root)
 {
-	if (!isMarked(ic, p)) {
+	struct block_stack *st = &opt_state->workstack;
+
+	st->len = 0;
+	if (root == NULL)
+		return;
+	if (block_stack_push(st, root, 0) < 0)
+		opt_error(opt_state, "realloc");
+
+	while (st->len > 0) {
+		struct block *p = st->entries[--st->len].blk;
+
+		if (p == NULL || isMarked(ic, p))
+			continue;
 		Mark(ic, p);
 		if (BPF_CLASS(p->s.code) != BPF_RET) {
-			make_marks(ic, JT(p));
-			make_marks(ic, JF(p));
+			if (block_stack_push_unmarked(st, ic, JF(p)) < 0 ||
+			    block_stack_push_unmarked(st, ic, JT(p)) < 0)
+				opt_error(opt_state, "realloc");
 		}
 	}
 }
@@ -2315,10 +2421,10 @@ make_marks(struct icode *ic, struct block *p)
  * only for nodes that are alive.
  */
 static void
-mark_code(struct icode *ic)
+mark_code(opt_state_t *opt_state, struct icode *ic)
 {
 	ic->cur_mark += 1;
-	make_marks(ic, ic->root);
+	make_marks(opt_state, ic, ic->root);
 }
 
 // Return 1 iff opcode is valid and uses the 'k' field.
@@ -2402,7 +2508,7 @@ intern_blocks(opt_state_t *opt_state, struct icode *ic)
 	for (i = 0; i < opt_state->n_blocks; ++i)
 		opt_state->blocks[i]->link = 0;
 
-	mark_code(ic);
+	mark_code(opt_state, ic);
 
 	for (i = opt_state->n_blocks - 1; i != 0; ) {
 		--i;
@@ -2438,6 +2544,7 @@ intern_blocks(opt_state_t *opt_state, struct icode *ic)
 static void
 opt_cleanup(opt_state_t *opt_state)
 {
+	block_stack_free(&opt_state->workstack);
 	free(opt_state->vnode_base);
 	free(opt_state->vmap);
 	free(opt_state->edges);
@@ -2482,56 +2589,91 @@ slength(struct slist *s)
 }
 
 /*
- * Return the number of nodes reachable by 'p'.
+ * Return the number of nodes reachable by 'root'.
  * All nodes should be initially unmarked.
  */
-static int
-count_blocks(struct icode *ic, struct block *p)
+static u_int
+count_blocks(opt_state_t *opt_state, struct icode *ic, struct block *root)
 {
-	if (p == NULL || isMarked(ic, p))
+	struct block_stack *st = &opt_state->workstack;
+	u_int n = 0;
+
+	st->len = 0;
+	if (root == NULL)
 		return 0;
-	Mark(ic, p);
-	return count_blocks(ic, JT(p)) + count_blocks(ic, JF(p)) + 1;
+	if (block_stack_push(st, root, 0) < 0)
+		opt_error(opt_state, "realloc");
+
+	while (st->len > 0) {
+		struct block *p = st->entries[--st->len].blk;
+
+		if (p == NULL || isMarked(ic, p))
+			continue;
+		Mark(ic, p);
+		if (n == UINT_MAX)
+			opt_error(opt_state, "filter is too complex to optimize");
+		n++;
+		if (block_stack_push_unmarked(st, ic, JF(p)) < 0 ||
+		    block_stack_push_unmarked(st, ic, JT(p)) < 0)
+			opt_error(opt_state, "realloc");
+	}
+	return n;
 }
 
 /*
  * Do a depth first search on the flow graph, numbering the
- * the basic blocks, and entering them into the 'blocks' array.`
+ * basic blocks, and entering them into the 'blocks' array.
  */
 static void
-number_blks_r(opt_state_t *opt_state, struct icode *ic, struct block *p)
+number_blks_r(opt_state_t *opt_state, struct icode *ic, struct block *root)
 {
-	u_int n;
+	struct block_stack *st = &opt_state->workstack;
 
-	if (p == NULL || isMarked(ic, p))
+	st->len = 0;
+	if (root == NULL)
 		return;
+	if (block_stack_push(st, root, 0) < 0)
+		opt_error(opt_state, "realloc");
 
-	Mark(ic, p);
-	n = opt_state->n_blocks++;
-	if (opt_state->n_blocks == 0) {
+	while (st->len > 0) {
+		struct block *p = st->entries[--st->len].blk;
+		u_int n;
+
+		if (p == NULL || isMarked(ic, p))
+			continue;
+
+		Mark(ic, p);
+		n = opt_state->n_blocks++;
+		if (opt_state->n_blocks == 0) {
+			/*
+			 * Overflow.
+			 */
+			opt_error(opt_state, "filter is too complex to optimize");
+		}
+		p->id = n;
+		opt_state->blocks[n] = p;
+
 		/*
-		 * Overflow.
+		 * Push JF(p) before JT(p) so JT(p) is popped first,
+		 * preserving the original pre-order numbering.
 		 */
-		opt_error(opt_state, "filter is too complex to optimize");
+		if (block_stack_push_unmarked(st, ic, JF(p)) < 0 ||
+		    block_stack_push_unmarked(st, ic, JT(p)) < 0)
+			opt_error(opt_state, "realloc");
 	}
-	p->id = n;
-	opt_state->blocks[n] = p;
-
-	number_blks_r(opt_state, ic, JT(p));
-	number_blks_r(opt_state, ic, JF(p));
 }
 
 /*
- * Return the number of stmts in the flowgraph reachable by 'p'.
+ * Return the number of stmts in the flowgraph reachable by 'root'.
  * The nodes should be unmarked before calling.
  *
  * Note that "stmts" means "instructions", and that this includes
  *
  *	side-effect statements in 'p' (slength(p->stmts));
  *
- *	statements in the true branch from 'p' (count_stmts(JT(p)));
+ *	statements in the true branch from 'p' (JT(p));
  *
- *	statements in the false branch from 'p' (count_stmts(JF(p)));
+ *	statements in the false branch from 'p' (JF(p));
  *
  *	the conditional jump itself (1);
  *
@@ -2540,15 +2682,39 @@ number_blks_r(opt_state_t *opt_state, struct icode *ic, struct block *p)
  *	an extra long jump if the false branch requires it (p->longjf).
  */
 static u_int
-count_stmts(struct icode *ic, struct block *p)
+count_stmts(conv_state_t *conv_state, struct icode *ic, struct block *root)
 {
-	u_int n;
+	struct block_stack *st = &conv_state->workstack;
+	u_int total = 0;
 
-	if (p == NULL || isMarked(ic, p))
+	st->len = 0;
+	if (root == NULL)
 		return 0;
-	Mark(ic, p);
-	n = count_stmts(ic, JT(p)) + count_stmts(ic, JF(p));
-	return slength(p->stmts) + n + 1 + p->longjt + p->longjf;
+	if (block_stack_push(st, root, 0) < 0)
+		conv_error(conv_state, "not enough core");
+
+	while (st->len > 0) {
+		struct block *p = st->entries[--st->len].blk;
+		u_int slen, extra, block_insns;
+
+		if (p == NULL || isMarked(ic, p))
+			continue;
+		Mark(ic, p);
+
+		slen = slength(p->stmts);
+		extra = 1U + (u_int)p->longjt + (u_int)p->longjf;
+		if (slen > UINT_MAX - extra)
+			conv_error(conv_state, "filter is too complex");
+		block_insns = slen + extra;
+		if (total > UINT_MAX - block_insns)
+			conv_error(conv_state, "filter is too complex");
+		total += block_insns;
+
+		if (block_stack_push_unmarked(st, ic, JF(p)) < 0 ||
+		    block_stack_push_unmarked(st, ic, JT(p)) < 0)
+			conv_error(conv_state, "not enough core");
+	}
+	return total;
 }
 
 /*
@@ -2560,7 +2726,8 @@ static void
 opt_init(opt_state_t *opt_state, struct icode *ic)
 {
 	bpf_u_int32 *p;
-	int i, n, max_stmts;
+	u_int i, n;
+	bpf_u_int32 max_stmts;
 	u_int product;
 	size_t block_memsize, edge_memsize;
 
@@ -2569,7 +2736,7 @@ opt_init(opt_state_t *opt_state, struct icode *ic)
 	 * block number to block.  Then, put the blocks into the array.
 	 */
 	unMarkAll(ic);
-	n = count_blocks(ic, ic->root);
+	n = count_blocks(opt_state, ic, ic->root);
 	opt_state->blocks = (struct block **)calloc(n, sizeof(*opt_state->blocks));
 	if (opt_state->blocks == NULL)
 		opt_error(opt_state, "calloc");
@@ -2689,14 +2856,30 @@ opt_init(opt_state_t *opt_state, struct icode *ic)
 		b->ef.pred = b;
 	}
 	max_stmts = 0;
-	for (i = 0; i < n; ++i)
-		max_stmts += slength(opt_state->blocks[i]->stmts) + 1;
+	for (i = 0; i < n; ++i) {
+		u_int block_stmts = slength(opt_state->blocks[i]->stmts);
+
+		if (block_stmts >= UINT32_MAX ||
+		    max_stmts > UINT32_MAX - (block_stmts + 1U))
+			opt_error(opt_state, "filter is too complex to optimize");
+		max_stmts += block_stmts + 1U;
+	}
 	/*
-	 * We allocate at most 3 value numbers per statement,
-	 * so this is an upper bound on the number of valnodes
-	 * we'll need.
+	 * We allocate at most 3 value numbers per statement (plus slot 0
+	 * reserved for VAL_UNKNOWN), so this is an upper bound on the
+	 * number of valnodes we'll need.
 	 */
-	opt_state->maxval = 3 * max_stmts;
+	if (max_stmts > (UINT32_MAX - 1U) / 3U)
+		opt_error(opt_state, "filter is too complex to optimize");
+	opt_state->maxval = 3U * max_stmts + 1U;
+	{
+		size_t vmap_size = (size_t)opt_state->maxval * sizeof(*opt_state->vmap);
+		size_t vnode_size = (size_t)opt_state->maxval * sizeof(*opt_state->vnode_base);
+
+		if (vmap_size / opt_state->maxval != sizeof(*opt_state->vmap) ||
+		    vnode_size / opt_state->maxval != sizeof(*opt_state->vnode_base))
+			opt_error(opt_state, "filter is too complex to optimize");
+	}
 	opt_state->vmap = (struct vmapinfo *)calloc(opt_state->maxval, sizeof(*opt_state->vmap));
 	if (opt_state->vmap == NULL) {
 		opt_error(opt_state, "calloc");
@@ -2723,169 +2906,201 @@ int bids[NBIDS];
  * properly.
  */
 static int
-convert_code_r(conv_state_t *conv_state, struct icode *ic, struct block *p)
+convert_code_r(conv_state_t *conv_state, struct icode *ic, struct block *root)
 {
-	struct bpf_insn *dst;
-	struct slist *src;
-	u_int slen;
-	u_int off;
-	struct slist **offset = NULL;
+	struct block_stack *st = &conv_state->workstack;
 
-	if (p == NULL || isMarked(ic, p))
+	st->len = 0;
+	if (root == NULL)
 		return (1);
-	Mark(ic, p);
+	if (block_stack_push(st, root, 0) < 0)
+		conv_error(conv_state, "not enough core");
 
-	if (convert_code_r(conv_state, ic, JF(p)) == 0)
-		return (0);
-	if (convert_code_r(conv_state, ic, JT(p)) == 0)
-		return (0);
+	while (st->len > 0) {
+		struct block_stack_entry cur = st->entries[--st->len];
+		struct block *p = cur.blk;
+		struct bpf_insn *dst;
+		struct slist *src;
+		u_int slen;
+		u_int off;
+		u_int block_insns;
+		ptrdiff_t block_off;
 
-	slen = slength(p->stmts);
-	dst = conv_state->ftail -= (slen + 1 + p->longjt + p->longjf);
-		/* inflate length by any extra jumps */
+		if (cur.state == 0) {
+			if (p == NULL || isMarked(ic, p))
+				continue;
+			Mark(ic, p);
 
-	p->offset = (int)(dst - conv_state->fstart);
+			/*
+			 * Visit JF(p), then JT(p), then emit p in post-order
+			 * (matching the original recursive layout).
+			 */
+			if (block_stack_push(st, p, 1) < 0 ||
+			    block_stack_push_unmarked(st, ic, JT(p)) < 0 ||
+			    block_stack_push_unmarked(st, ic, JF(p)) < 0)
+				conv_error(conv_state, "not enough core");
+			continue;
+		}
 
-	/* generate offset[] for convenience  */
-	if (slen) {
-		offset = (struct slist **)calloc(slen, sizeof(struct slist *));
-		if (!offset) {
-			conv_error(conv_state, "not enough core");
+		slen = slength(p->stmts);
+		block_insns = slen + 1U + (u_int)p->longjt + (u_int)p->longjf;
+		if ((size_t)(conv_state->ftail - conv_state->fstart) < block_insns) {
+			conv_error(conv_state, "internal error: BPF buffer underflow");
 			/*NOTREACHED*/
 		}
-	}
-	src = p->stmts;
-	for (off = 0; off < slen && src; off++) {
-#if 0
-		printf("off=%d src=%x\n", off, src);
-#endif
-		offset[off] = src;
-		src = src->next;
-	}
+		dst = conv_state->ftail -= block_insns;
+			/* inflate length by any extra jumps */
 
-	off = 0;
-	for (src = p->stmts; src; src = src->next) {
-		if (src->s.code == NOP)
-			continue;
-		dst->code = (u_short)src->s.code;
-		dst->k = src->s.k;
+		block_off = dst - conv_state->fstart;
+		if (block_off < 0 || block_off > INT_MAX) {
+			conv_error(conv_state, "filter is too complex");
+			/*NOTREACHED*/
+		}
+		p->offset = (int)block_off;
 
-		/* fill block-local relative jump */
-		if (BPF_CLASS(src->s.code) != BPF_JMP || src->s.code == OPCODE_JA) {
-#if 0
-			if (src->s.jt || src->s.jf) {
-				free(offset);
-				conv_error(conv_state, "illegal jmp destination");
+		/* generate offset[] for convenience  */
+		if (slen > conv_state->offset_cap) {
+			struct slist **new_offset;
+			size_t offset_bytes = (size_t)slen * sizeof(struct slist *);
+
+			if (offset_bytes / slen != sizeof(struct slist *)) {
+				conv_error(conv_state, "not enough core");
 				/*NOTREACHED*/
 			}
-#endif
-			goto filled;
+			new_offset = (struct slist **)realloc(conv_state->offset,
+			    offset_bytes);
+			if (!new_offset) {
+				conv_error(conv_state, "not enough core");
+				/*NOTREACHED*/
+			}
+			conv_state->offset = new_offset;
+			conv_state->offset_cap = slen;
 		}
-		if (off == slen - 2)	/*???*/
-			goto filled;
+		off = 0;
+		for (src = p->stmts; src && off < slen; src = src->next) {
+			if (src->s.code == NOP)
+				continue;
+#if 0
+			printf("off=%d src=%x\n", off, src);
+#endif
+			conv_state->offset[off++] = src;
+		}
 
-	    {
-		u_int i;
-		int jt, jf;
-		const char ljerr[] = "%s for block-local relative jump: off=%d";
+		off = 0;
+		for (src = p->stmts; src; src = src->next) {
+			if (src->s.code == NOP)
+				continue;
+			dst->code = (u_short)src->s.code;
+			dst->k = src->s.k;
+
+			/* fill block-local relative jump */
+			if (BPF_CLASS(src->s.code) != BPF_JMP || src->s.code == OPCODE_JA) {
+#if 0
+				if (src->s.jt || src->s.jf) {
+					conv_error(conv_state, "illegal jmp destination");
+					/*NOTREACHED*/
+				}
+#endif
+				goto filled;
+			}
+			if (off == slen - 2)	/*???*/
+				goto filled;
+
+		    {
+			u_int i;
+			int jt, jf;
+			const char ljerr[] = "%s for block-local relative jump: off=%d";
 
 #if 0
-		printf("code=%x off=%d %x %x\n", src->s.code,
-			off, src->s.jt, src->s.jf);
+			printf("code=%x off=%d %x %x\n", src->s.code,
+				off, src->s.jt, src->s.jf);
 #endif
 
-		if (!src->s.jt || !src->s.jf) {
-			free(offset);
-			conv_error(conv_state, ljerr, "no jmp destination", off);
-			/*NOTREACHED*/
-		}
-
-		jt = jf = 0;
-		for (i = 0; i < slen; i++) {
-			if (offset[i] == src->s.jt) {
-				if (jt) {
-					free(offset);
-					conv_error(conv_state, ljerr, "multiple matches", off);
-					/*NOTREACHED*/
-				}
-
-				if (i - off - 1 >= 256) {
-					free(offset);
-					conv_error(conv_state, ljerr, "out-of-range jump", off);
-					/*NOTREACHED*/
-				}
-				dst->jt = (u_char)(i - off - 1);
-				jt++;
+			if (!src->s.jt || !src->s.jf) {
+				conv_error(conv_state, ljerr, "no jmp destination", off);
+				/*NOTREACHED*/
 			}
-			if (offset[i] == src->s.jf) {
-				if (jf) {
-					free(offset);
-					conv_error(conv_state, ljerr, "multiple matches", off);
-					/*NOTREACHED*/
+
+			jt = jf = 0;
+			for (i = 0; i < slen; i++) {
+				if (conv_state->offset[i] == src->s.jt) {
+					if (jt) {
+						conv_error(conv_state, ljerr, "multiple matches", off);
+						/*NOTREACHED*/
+					}
+
+					if (i - off - 1 >= 256) {
+						conv_error(conv_state, ljerr, "out-of-range jump", off);
+						/*NOTREACHED*/
+					}
+					dst->jt = (u_char)(i - off - 1);
+					jt++;
 				}
-				if (i - off - 1 >= 256) {
-					free(offset);
-					conv_error(conv_state, ljerr, "out-of-range jump", off);
-					/*NOTREACHED*/
+				if (conv_state->offset[i] == src->s.jf) {
+					if (jf) {
+						conv_error(conv_state, ljerr, "multiple matches", off);
+						/*NOTREACHED*/
+					}
+					if (i - off - 1 >= 256) {
+						conv_error(conv_state, ljerr, "out-of-range jump", off);
+						/*NOTREACHED*/
+					}
+					dst->jf = (u_char)(i - off - 1);
+					jf++;
 				}
-				dst->jf = (u_char)(i - off - 1);
-				jf++;
 			}
-		}
-		if (!jt || !jf) {
-			free(offset);
-			conv_error(conv_state, ljerr, "no destination found", off);
-			/*NOTREACHED*/
-		}
-	    }
+			if (!jt || !jf) {
+				conv_error(conv_state, ljerr, "no destination found", off);
+				/*NOTREACHED*/
+			}
+		    }
 filled:
-		++dst;
-		++off;
-	}
-	if (offset)
-		free(offset);
+			++dst;
+			++off;
+		}
 
 #ifdef BDEBUG
-	if (dst - conv_state->fstart < NBIDS)
-		bids[dst - conv_state->fstart] = p->id + 1;
+		if (dst - conv_state->fstart < NBIDS)
+			bids[dst - conv_state->fstart] = p->id + 1;
 #endif
-	dst->code = (u_short)p->s.code;
-	dst->k = p->s.k;
-	if (JT(p)) {
-		/* number of extra jumps inserted */
-		u_char extrajmps = 0;
-		off = JT(p)->offset - (p->offset + slen) - 1;
-		if (off >= 256) {
-		    /* offset too large for branch, must add a jump */
-		    if (p->longjt == 0) {
-			/* mark this instruction and retry */
-			p->longjt++;
-			return(0);
-		    }
-		    dst->jt = extrajmps;
-		    extrajmps++;
-		    dst[extrajmps].code = OPCODE_JA;
-		    dst[extrajmps].k = off - extrajmps;
+		dst->code = (u_short)p->s.code;
+		dst->k = p->s.k;
+		if (JT(p)) {
+			/* number of extra jumps inserted */
+			u_char extrajmps = 0;
+			off = JT(p)->offset - (p->offset + slen) - 1;
+			if (off >= 256) {
+			    /* offset too large for branch, must add a jump */
+			    if (p->longjt == 0) {
+				/* mark this instruction and retry */
+				p->longjt++;
+				return(0);
+			    }
+			    dst->jt = extrajmps;
+			    extrajmps++;
+			    dst[extrajmps].code = OPCODE_JA;
+			    dst[extrajmps].k = off - extrajmps;
+			}
+			else
+			    dst->jt = (u_char)off;
+			off = JF(p)->offset - (p->offset + slen) - 1;
+			if (off >= 256) {
+			    /* offset too large for branch, must add a jump */
+			    if (p->longjf == 0) {
+				/* mark this instruction and retry */
+				p->longjf++;
+				return(0);
+			    }
+			    /* branch if F to following jump */
+			    /* if two jumps are inserted, F goes to second one */
+			    dst->jf = extrajmps;
+			    extrajmps++;
+			    dst[extrajmps].code = OPCODE_JA;
+			    dst[extrajmps].k = off - extrajmps;
+			}
+			else
+			    dst->jf = (u_char)off;
 		}
-		else
-		    dst->jt = (u_char)off;
-		off = JF(p)->offset - (p->offset + slen) - 1;
-		if (off >= 256) {
-		    /* offset too large for branch, must add a jump */
-		    if (p->longjf == 0) {
-			/* mark this instruction and retry */
-			p->longjf++;
-			return(0);
-		    }
-		    /* branch if F to following jump */
-		    /* if two jumps are inserted, F goes to second one */
-		    dst->jf = extrajmps;
-		    extrajmps++;
-		    dst[extrajmps].code = OPCODE_JA;
-		    dst[extrajmps].k = off - extrajmps;
-		}
-		else
-		    dst->jf = (u_char)off;
 	}
 	return (1);
 }
@@ -2917,9 +3132,11 @@ icode_to_fcode(struct icode *ic, struct block *root, u_int *lenp,
 	struct bpf_insn *fp;
 	conv_state_t conv_state;
 
-	conv_state.fstart = NULL;
+	memset(&conv_state, 0, sizeof(conv_state));
 	conv_state.errbuf = errbuf;
 	if (setjmp(conv_state.top_ctx) != 0) {
+		block_stack_free(&conv_state.workstack);
+		free(conv_state.offset);
 		free(conv_state.fstart);
 		return NULL;
 	}
@@ -2930,12 +3147,17 @@ icode_to_fcode(struct icode *ic, struct block *root, u_int *lenp,
 	 */
 	for (;;) {
 	    unMarkAll(ic);
-	    n = count_stmts(ic, root);
+	    n = count_stmts(&conv_state, ic, root);
 
+	    if (n != 0) {
+		size_t fp_bytes = (size_t)n * sizeof(*fp);
+
+		if (fp_bytes / n != sizeof(*fp))
+			conv_error(&conv_state, "filter is too complex");
+	    }
 	    fp = (struct bpf_insn *)calloc(n, sizeof(*fp));
 	    if (fp == NULL) {
-		snprintf(errbuf, PCAP_ERRBUF_SIZE, "calloc");
-		return NULL;
+		conv_error(&conv_state, "calloc");
 	    }
 	    conv_state.fstart = fp;
 	    conv_state.ftail = fp + n;
@@ -2944,8 +3166,11 @@ icode_to_fcode(struct icode *ic, struct block *root, u_int *lenp,
 	    if (convert_code_r(&conv_state, ic, root))
 		break;
 	    free(fp);
+	    conv_state.fstart = NULL;
 	}
 
+	block_stack_free(&conv_state.workstack);
+	free(conv_state.offset);
 	*lenp = n;
 	return fp;
 }
@@ -2958,10 +3183,12 @@ conv_error(conv_state_t *conv_state, const char *fmt, ...)
 {
 	va_list ap;
 
-	va_start(ap, fmt);
-	(void)vsnprintf(conv_state->errbuf,
-	    PCAP_ERRBUF_SIZE, fmt, ap);
-	va_end(ap);
+	if (conv_state->errbuf != NULL) {
+		va_start(ap, fmt);
+		(void)vsnprintf(conv_state->errbuf,
+		    PCAP_ERRBUF_SIZE, fmt, ap);
+		va_end(ap);
+	}
 	longjmp(conv_state->top_ctx, 1);
 	/* NOTREACHED */
 #ifdef _AIX
@@ -3009,74 +3236,106 @@ pcapint_install_bpf_program(pcap_t *p, struct bpf_program *fp)
 }
 
 #ifdef BDEBUG
-static void
-dot_dump_node(const struct icode *ic, struct block *block,
+static int
+dot_dump_node(const struct icode *ic, struct block *root,
     const struct bpf_program *prog, FILE *out)
 {
-	if (block == NULL || isMarked(ic, block))
-		return;
-	Mark(ic, block);
+	struct block_stack st = { NULL, 0, 0 };
 
-	{
-		const unsigned icount = slength(block->stmts) + 1 + block->longjt + block->longjf;
-		const unsigned noffset = min(block->offset + icount, prog->bf_len);
+	if (root == NULL)
+		return 0;
+	if (block_stack_push(&st, root, 0) < 0)
+		return -1;
 
-		fprintf(out, "\tblock%u [label=\"BLOCK%u\\l\\l", block->id, block->id);
-		for (unsigned i = block->offset; i < noffset; i++)
-			fprintf(out, "%s\\l", bpf_image(prog->bf_insns + i, i));
-		fprintf(out, "\"");
-	}
+	while (st.len > 0) {
+		struct block *block = st.entries[--st.len].blk;
 
-	{
-		bool tooltip = false;
-		tooltip |= IS_KNOWN(block, A_ATOM);
-		tooltip |= IS_KNOWN(block, X_ATOM);
-		for (unsigned i = 0; i < BPF_MEMWORDS; i++)
-			tooltip |= IS_KNOWN(block, i);
+		if (block == NULL || isMarked(ic, block))
+			continue;
+		Mark(ic, block);
 
-		if (tooltip) {
-			const char *sep = "";
-			fprintf(out, ", tooltip=\"");
-			if (IS_KNOWN(block, A_ATOM)) {
-				fprintf(out, "val[A]=%d", block->val[A_ATOM]);
-				sep = " ";
-			}
-			if (IS_KNOWN(block, X_ATOM)) {
-				fprintf(out, "%sval[X]=%d", sep, block->val[X_ATOM]);
-				sep = " ";
-			}
-			for (unsigned i = 0; i < BPF_MEMWORDS; i++)
-				if (IS_KNOWN(block, i)) {
-					fprintf(out, "%sval[%d]=%d", sep, i, block->val[i]);
-					sep = " ";
-				}
+		{
+			const unsigned icount = slength(block->stmts) + 1 + block->longjt + block->longjf;
+			const unsigned noffset = min(block->offset + icount, prog->bf_len);
+
+			fprintf(out, "\tblock%u [label=\"BLOCK%u\\l\\l", block->id, block->id);
+			for (unsigned i = block->offset; i < noffset; i++)
+				fprintf(out, "%s\\l", bpf_image(prog->bf_insns + i, i));
 			fprintf(out, "\"");
 		}
+
+		{
+			bool tooltip = false;
+			tooltip |= IS_KNOWN(block, A_ATOM);
+			tooltip |= IS_KNOWN(block, X_ATOM);
+			for (unsigned i = 0; i < BPF_MEMWORDS; i++)
+				tooltip |= IS_KNOWN(block, i);
+
+			if (tooltip) {
+				const char *sep = "";
+				fprintf(out, ", tooltip=\"");
+				if (IS_KNOWN(block, A_ATOM)) {
+					fprintf(out, "val[A]=%d", block->val[A_ATOM]);
+					sep = " ";
+				}
+				if (IS_KNOWN(block, X_ATOM)) {
+					fprintf(out, "%sval[X]=%d", sep, block->val[X_ATOM]);
+					sep = " ";
+				}
+				for (unsigned i = 0; i < BPF_MEMWORDS; i++)
+					if (IS_KNOWN(block, i)) {
+						fprintf(out, "%sval[%d]=%d", sep, i, block->val[i]);
+						sep = " ";
+					}
+				fprintf(out, "\"");
+			}
+		}
+
+		if (JT(block) == NULL && JF(block) == NULL)
+			fprintf(out, ", peripheries=2");
+		fprintf(out, "];\n");
+
+		if (block_stack_push_unmarked(&st, ic, JF(block)) < 0 ||
+		    block_stack_push_unmarked(&st, ic, JT(block)) < 0) {
+			block_stack_free(&st);
+			return -1;
+		}
 	}
-
-	if (JT(block) == NULL && JF(block) == NULL)
-		fprintf(out, ", peripheries=2");
-	fprintf(out, "];\n");
-
-	dot_dump_node(ic, JT(block), prog, out);
-	dot_dump_node(ic, JF(block), prog, out);
+	block_stack_free(&st);
+	return 0;
 }
 
-static void
-dot_dump_edge(const struct icode *ic, struct block *block, FILE *out)
+static int
+dot_dump_edge(const struct icode *ic, struct block *root, FILE *out)
 {
-	if (block == NULL || isMarked(ic, block))
-		return;
-	Mark(ic, block);
+	struct block_stack st = { NULL, 0, 0 };
 
-	if (JT(block))
-		fprintf(out, "\t\"block%u\":se -> \"block%u\" [label=\"T\"];\n",
-		        block->id, JT(block)->id);
-	if (JF(block))
-		fprintf(out, "\t\"block%u\":sw -> \"block%u\" [label=\"F\"];\n",
-		        block->id, JF(block)->id);
-	dot_dump_edge(ic, JT(block), out);
-	dot_dump_edge(ic, JF(block), out);
+	if (root == NULL)
+		return 0;
+	if (block_stack_push(&st, root, 0) < 0)
+		return -1;
+
+	while (st.len > 0) {
+		struct block *block = st.entries[--st.len].blk;
+
+		if (block == NULL || isMarked(ic, block))
+			continue;
+		Mark(ic, block);
+
+		if (JT(block))
+			fprintf(out, "\t\"block%u\":se -> \"block%u\" [label=\"T\"];\n",
+			        block->id, JT(block)->id);
+		if (JF(block))
+			fprintf(out, "\t\"block%u\":sw -> \"block%u\" [label=\"F\"];\n",
+			        block->id, JF(block)->id);
+		if (block_stack_push_unmarked(&st, ic, JF(block)) < 0 ||
+		    block_stack_push_unmarked(&st, ic, JT(block)) < 0) {
+			block_stack_free(&st);
+			return -1;
+		}
+	}
+	block_stack_free(&st);
+	return 0;
 }
 
 /*
@@ -3107,7 +3366,7 @@ dot_dump_edge(const struct icode *ic, struct block *block, FILE *out)
  * 1: https://www.graphviz.org/
  * 2: https://www.tcpdump.org/bpfexam/
  */
-static void
+static int
 dot_dump(struct icode *ic, const struct bpf_program *f, FILE *out)
 {
 	/*
@@ -3118,10 +3377,13 @@ dot_dump(struct icode *ic, const struct bpf_program *f, FILE *out)
 	fprintf(out, "\tnode [shape=box, fontname=\"Courier\"];\n");
 	fprintf(out, "\tedge [fontname=\"Courier\"];\n");
 	unMarkAll(ic);
-	dot_dump_node(ic, ic->root, f, out);
+	if (dot_dump_node(ic, ic->root, f, out) < 0)
+		return -1;
 	unMarkAll(ic);
-	dot_dump_edge(ic, ic->root, out);
+	if (dot_dump_edge(ic, ic->root, out) < 0)
+		return -1;
 	fprintf(out, "}\n");
+	return 0;
 }
 
 static void
@@ -3138,9 +3400,12 @@ opt_dump(opt_state_t *opt_state, struct icode *ic)
 	 * If the CFG, in DOT format, is requested, output it rather than
 	 * the code that would be generated from that graph.
 	 */
-	if (pcap_print_dot_graph)
-		dot_dump(ic, &f, stdout);
-	else {
+	if (pcap_print_dot_graph) {
+		if (dot_dump(ic, &f, stdout) < 0) {
+			free(f.bf_insns);
+			opt_error(opt_state, "realloc");
+		}
+	} else {
 		bpf_dump(&f, 1);
 		putchar('\n');
 	}
