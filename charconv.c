@@ -52,9 +52,9 @@ cp_to_utf_16le(UINT codepage, const char *cp_string, DWORD flags)
 	 */
 	utf16le_len = MultiByteToWideChar(codepage, flags, cp_string, -1,
 	    NULL, 0);
-	if (utf16le_len == 0) {
+	if (utf16le_len <= 0 || (size_t)utf16le_len > SIZE_MAX / sizeof (wchar_t)) {
 		/*
-		 * Error.  Fail with EINVAL.
+		 * Error or allocation overflow.  Fail with EINVAL.
 		 */
 		errno = EINVAL;
 		return (NULL);
@@ -63,7 +63,7 @@ cp_to_utf_16le(UINT codepage, const char *cp_string, DWORD flags)
 	/*
 	 * Now attempt to allocate a buffer for that.
 	 */
-	utf16le_string = malloc(utf16le_len * sizeof (wchar_t));
+	utf16le_string = malloc((size_t)utf16le_len * sizeof (wchar_t));
 	if (utf16le_string == NULL) {
 		/*
 		 * Not enough memory; assume errno has been
@@ -106,7 +106,7 @@ utf_16le_to_cp(UINT codepage, const wchar_t *utf16le_string)
 	 */
 	cp_len = WideCharToMultiByte(codepage, WC_COMPOSITECHECK,
 	    utf16le_string, -1, NULL, 0, NULL, NULL);
-	if (cp_len == 0) {
+	if (cp_len <= 0) {
 		/*
 		 * Error.  Fail with EINVAL.
 		 */
@@ -117,7 +117,7 @@ utf_16le_to_cp(UINT codepage, const wchar_t *utf16le_string)
 	/*
 	 * Now attempt to allocate a buffer for that.
 	 */
-	cp_string = malloc(cp_len * sizeof (char));
+	cp_string = malloc((size_t)cp_len * sizeof (char));
 	if (cp_string == NULL) {
 		/*
 		 * Not enough memory; assume errno has been

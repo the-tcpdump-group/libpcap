@@ -26,6 +26,7 @@
 #include <pcap/pcap-inttypes.h>
 
 #include <errno.h>
+#include <limits.h>
 #include <memory.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -663,26 +664,18 @@ add_interface(pcap_t *p, struct interface_description_block *idbp,
 
 			/*
 			 * Now make sure that's not so big that it overflows
-			 * if we multiply by sizeof (struct pcap_ng_if).
+			 * size_t if we multiply by sizeof (struct pcap_ng_if).
 			 *
-			 * That can happen on 32-bit platforms, with a 32-bit
-			 * size_t; it shouldn't happen on 64-bit platforms,
-			 * with a 64-bit size_t, as new_ifaces_size is
-			 * 32 bits.
+			 * Checking (a * b < a) misses wraparound values >= a
+			 * when sizeof (struct pcap_ng_if) > 2 on 32-bit
+			 * platforms (e.g., 0x08000000 * 40 wraps to
+			 * 0x40000000 > 0x08000000). Use division against
+			 * SIZE_MAX instead.
 			 */
-			if (new_ifaces_size * sizeof (struct pcap_ng_if) < new_ifaces_size) {
-				/*
-				 * As this fails only with 32-bit size_t,
-				 * the multiplication was 32x32->32, and
-				 * the largest 32-bit value that can safely
-				 * be multiplied by sizeof (struct pcap_ng_if)
-				 * without overflow is the largest 32-bit
-				 * (unsigned) value divided by
-				 * sizeof (struct pcap_ng_if).
-				 */
+			if (new_ifaces_size > SIZE_MAX / sizeof (struct pcap_ng_if)) {
 				snprintf(errbuf, PCAP_ERRBUF_SIZE,
-				    "more than %u interfaces in the file",
-				    0xFFFFFFFFU / ((u_int)sizeof (struct pcap_ng_if)));
+				    "more than %zu interfaces in the file",
+				    SIZE_MAX / sizeof (struct pcap_ng_if));
 				return (0);
 			}
 			new_ifaces = realloc(ps->ifaces, new_ifaces_size * sizeof (struct pcap_ng_if));

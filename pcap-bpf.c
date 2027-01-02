@@ -936,7 +936,12 @@ get_dlt_list(int fd, int v, struct bpf_dltlist *bdlp, char *ebuf)
 		u_int i;
 		int is_ethernet;
 
-		bdlp->bfl_list = (u_int *) malloc(sizeof(u_int) * (bdlp->bfl_len + 1));
+		if (bdlp->bfl_len > (SIZE_MAX / sizeof(u_int)) - 1) {
+			snprintf(ebuf, PCAP_ERRBUF_SIZE,
+			    "BIOCGDLTLIST buffer size overflow");
+			return (PCAP_ERROR);
+		}
+		bdlp->bfl_list = (u_int *) malloc(sizeof(u_int) * ((size_t)bdlp->bfl_len + 1));
 		if (bdlp->bfl_list == NULL) {
 			pcapint_fmt_errmsg_for_errno(ebuf, PCAP_ERRBUF_SIZE,
 			    errno, "malloc");
@@ -3213,7 +3218,13 @@ monitor_mode(pcap_t *p, int set)
 	 * Allocate a buffer to hold all the media types, and
 	 * get the media types.
 	 */
-	media_list = malloc(req.ifm_count * sizeof(*media_list));
+	if (req.ifm_count < 0 || (size_t)req.ifm_count > SIZE_MAX / sizeof(*media_list)) {
+		snprintf(p->errbuf, PCAP_ERRBUF_SIZE,
+		    "SIOCGIFMEDIA media list size overflow");
+		close(sock);
+		return (PCAP_ERROR);
+	}
+	media_list = malloc((size_t)req.ifm_count * sizeof(*media_list));
 	if (media_list == NULL) {
 		pcapint_fmt_errmsg_for_errno(p->errbuf, PCAP_ERRBUF_SIZE,
 		    errno, "malloc");
