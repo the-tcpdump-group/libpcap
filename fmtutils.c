@@ -89,6 +89,10 @@ pcapint_fmt_set_encoding(unsigned int opts _U_)
  *
  * We do this ourselves because Microsoft doesn't offer a "convert and
  * stop at a UTF-8 character boundary if we run out of space" routine.
+ *
+ * Return the number of bytes put into the buffer, not counting the
+ * trailing '\0', as we might append more stuff to the buffer, with
+ * the first character going on top of that trailing '\0'.
  */
 #define IS_LEADING_SURROGATE(c) \
 	((c) >= 0xd800 && (c) < 0xdc00)
@@ -98,19 +102,21 @@ pcapint_fmt_set_encoding(unsigned int opts _U_)
 	(((((leading) - 0xd800) << 10) | ((trailing) - 0xdc00)) + 0x10000)
 #define REPLACEMENT_CHARACTER	0x0FFFD
 
-static char *
-utf_16le_to_utf_8_truncated(const wchar_t *utf_16, char *utf_8,
-    size_t utf_8_len)
+static size_t
+utf_16le_to_utf_8_truncated(const wchar_t *utf_16, char *utf_8_buf,
+    size_t utf_8_buflen)
 {
 	wchar_t c, c2;
 	uint32_t uc;
+	char *bufp = utf_8_buf;
+	size_t buf_remaining = utf_8_buflen;
 
-	if (utf_8_len == 0) {
+	if (buf_remaining == 0) {
 		/*
 		 * Not even enough room for a trailing '\0'.
 		 * Don't put anything into the buffer.
 		 */
-		return (utf_8);
+		return (bufp - utf_8_buf);
 	}
 
 	while ((c = *utf_16++) != '\0') {
@@ -186,54 +192,54 @@ utf_16le_to_utf_8_truncated(const wchar_t *utf_16, char *utf_8,
 		 */
 		if (uc < 0x0080) {
 			/* 1 byte. */
-			if (utf_8_len < 2) {
+			if (buf_remaining < 2) {
 				/*
 				 * Not enough room for that byte
 				 * plus a trailing '\0'.
 				 */
 				break;
 			}
-			*utf_8++ = (char)uc;
-			utf_8_len--;
+			*bufp++ = (char)uc;
+			buf_remaining--;
 		} else if (uc < 0x0800) {
 			/* 2 bytes. */
-			if (utf_8_len < 3) {
+			if (buf_remaining < 3) {
 				/*
 				 * Not enough room for those bytes
 				 * plus a trailing '\0'.
 				 */
 				break;
 			}
-			*utf_8++ = ((uc >> 6) & 0x3F) | 0xC0;
-			*utf_8++ = ((uc >> 0) & 0x3F) | 0x80;
-			utf_8_len -= 2;
+			*bufp++ = ((uc >> 6) & 0x3F) | 0xC0;
+			*bufp++ = ((uc >> 0) & 0x3F) | 0x80;
+			buf_remaining -= 2;
 		} else if (uc < 0x010000) {
 			/* 3 bytes. */
-			if (utf_8_len < 4) {
+			if (buf_remaining < 4) {
 				/*
 				 * Not enough room for those bytes
 				 * plus a trailing '\0'.
 				 */
 				break;
 			}
-			*utf_8++ = ((uc >> 12) & 0x0F) | 0xE0;
-			*utf_8++ = ((uc >> 6) & 0x3F) | 0x80;
-			*utf_8++ = ((uc >> 0) & 0x3F) | 0x80;
-			utf_8_len -= 3;
+			*bufp++ = ((uc >> 12) & 0x0F) | 0xE0;
+			*bufp++ = ((uc >> 6) & 0x3F) | 0x80;
+			*bufp++ = ((uc >> 0) & 0x3F) | 0x80;
+			buf_remaining -= 3;
 		} else {
 			/* 4 bytes. */
-			if (utf_8_len < 5) {
+			if (buf_remaining < 5) {
 				/*
 				 * Not enough room for those bytes
 				 * plus a trailing '\0'.
 				 */
 				break;
 			}
-			*utf_8++ = ((uc >> 18) & 0x03) | 0xF0;
-			*utf_8++ = ((uc >> 12) & 0x3F) | 0x80;
-			*utf_8++ = ((uc >> 6) & 0x3F) | 0x80;
-			*utf_8++ = ((uc >> 0) & 0x3F) | 0x80;
-			utf_8_len -= 4;
+			*bufp++ = ((uc >> 18) & 0x03) | 0xF0;
+			*bufp++ = ((uc >> 12) & 0x3F) | 0x80;
+			*bufp++ = ((uc >> 6) & 0x3F) | 0x80;
+			*bufp++ = ((uc >> 0) & 0x3F) | 0x80;
+			buf_remaining -= 4;
 		}
 	}
 
@@ -249,13 +255,13 @@ utf_16le_to_utf_8_truncated(const wchar_t *utf_16, char *utf_8,
 	 *
 	 * Drop it in.
 	 */
-	*utf_8 = '\0';
+	*bufp = '\0';
 
 	/*
-	 * Return a pointer to the terminating '\0', in case we
-	 * want to drop something in after that.
+	 * Return the number of characters we put into the buffer.
+	 * This does not count the terminating '\0'.
 	 */
-	return (utf_8);
+	return (bufp - utf_8_buf);
 }
 #endif /* _WIN32 */
 
@@ -368,23 +374,24 @@ pcapint_vfmt_errmsg_for_win32_err(char *errbuf, size_t errbuflen, DWORD errnum,
 	wchar_t utf_16_errbuf[PCAP_ERRBUF_SIZE];
 	size_t utf_8_len;
 
-	vsnprintf(errbuf, errbuflen, fmt, ap);
+	p = errbuf;
+	errbuflen_remaining = errbuflen;
+	vsnprintf(p, errbuflen_remaining, fmt, ap);
 	msglen = strlen(errbuf);
+	p += msglen;
+	errbuflen_remaining -= msglen;
 
 	/*
 	 * Do we have enough space to append ": "?
 	 * Including the terminating '\0', that's 3 bytes.
 	 */
-	if (msglen + 3 > errbuflen) {
+	if (3 > errbuflen_remaining) {
 		/* No - just give them what we've produced. */
 		return;
 	}
-	p = errbuf + msglen;
-	errbuflen_remaining = errbuflen - msglen;
 	*p++ = ':';
 	*p++ = ' ';
-	*p = '\0';
-	msglen += 2;
+	*p = '\0';	/* point to the '\0', so we overwrite it if we append */
 	errbuflen_remaining -= 2;
 
 	/*
@@ -418,13 +425,13 @@ pcapint_vfmt_errmsg_for_win32_err(char *errbuf, size_t errbuflen, DWORD errnum,
 	/*
 	 * Now convert it from UTF-16LE to UTF-8.
 	 */
-	p = utf_16le_to_utf_8_truncated(utf_16_errbuf, p, errbuflen_remaining);
+	utf_8_len = utf_16le_to_utf_8_truncated(utf_16_errbuf, p, errbuflen_remaining);
+	p += utf_8_len;
+	errbuflen_remaining -= utf_8_len;
 
 	/*
 	 * Now append the error number, if it fits.
 	 */
-	utf_8_len = p - errbuf;
-	errbuflen_remaining -= utf_8_len;
 	if (utf_8_len == 0) {
 		/* The message was empty. */
 		snprintf(p, errbuflen_remaining, "(%lu)", errnum);

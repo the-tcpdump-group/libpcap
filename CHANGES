@@ -16,6 +16,9 @@ DayOfTheWeek, Month DD, YYYY / The Tcpdump Group
     HP-UX:
       Fix so that it compiles. (Addresses the issue pointed out in pull
        request #1856.)
+    Windows:
+      Make pcapint_vfmt_errmsg_for_win32_err() a bit easier to read,
+       fixing the error reported in pull request #1767 in the process.
     Building and testing:
       Improve assorted aspects of "make releasetar".
       testprogs: Add a program to test the libpcap savefile reading code.
