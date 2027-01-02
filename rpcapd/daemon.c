@@ -1356,8 +1356,8 @@ daemon_msg_auth_req(struct daemon_slpars *pars, uint32_t plen)
 	}
 
 	// The authentication succeeded; let the client know.
-	if (sock_bufferize(NULL, sizeof(struct rpcap_header), NULL, &sendbufidx,
-	    RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
+	if (sock_reserve_buffer_space(sizeof(struct rpcap_header), &sendbufidx,
+	    RPCAP_NETBUF_SIZE, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
 		goto error;
 
 	rpcap_createhdr((struct rpcap_header *) sendbuf, 0,
@@ -1365,8 +1365,8 @@ daemon_msg_auth_req(struct daemon_slpars *pars, uint32_t plen)
 
 	authreply = (struct rpcap_authreply *) &sendbuf[sendbufidx];
 
-	if (sock_bufferize(NULL, sizeof(struct rpcap_authreply), NULL, &sendbufidx,
-	    RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
+	if (sock_reserve_buffer_space(sizeof(struct rpcap_authreply), &sendbufidx,
+	    RPCAP_NETBUF_SIZE, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
 		goto error;
 
 	//
@@ -1694,9 +1694,8 @@ daemon_msg_findallif_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen)
 	}
 
 	// RPCAP findalldevs reply
-	if (sock_bufferize(NULL, sizeof(struct rpcap_header), NULL,
-	    &sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, errmsgbuf,
-	    PCAP_ERRBUF_SIZE) == -1)
+	if (sock_reserve_buffer_space(sizeof(struct rpcap_header),
+	    &sendbufidx, RPCAP_NETBUF_SIZE, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
 		goto error;
 
 	rpcap_createhdr((struct rpcap_header *) sendbuf, ver,
@@ -1757,17 +1756,17 @@ daemon_msg_findallif_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen)
 		findalldevs_if.dummy = 0;
 
 		if (sock_bufferize(&findalldevs_if, sizeof(struct rpcap_findalldevs_if), sendbuf,
-		    &sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_BUFFERIZE, errmsgbuf,
+		    &sendbufidx, RPCAP_NETBUF_SIZE, errmsgbuf,
 		    PCAP_ERRBUF_SIZE) == -1)
 			goto error;
 
 		if (sock_bufferize(d->name, lname, sendbuf, &sendbufidx,
-		    RPCAP_NETBUF_SIZE, SOCKBUF_BUFFERIZE, errmsgbuf,
+		    RPCAP_NETBUF_SIZE, errmsgbuf,
 		    PCAP_ERRBUF_SIZE) == -1)
 			goto error;
 
 		if (sock_bufferize(d->description, ldescr, sendbuf, &sendbufidx,
-		    RPCAP_NETBUF_SIZE, SOCKBUF_BUFFERIZE, errmsgbuf,
+		    RPCAP_NETBUF_SIZE, errmsgbuf,
 		    PCAP_ERRBUF_SIZE) == -1)
 			goto error;
 
@@ -1784,26 +1783,26 @@ daemon_msg_findallif_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen)
 			case AF_INET:
 			case AF_INET6:
 				sockaddr = (struct rpcap_sockaddr *) &sendbuf[sendbufidx];
-				if (sock_bufferize(NULL, sizeof(struct rpcap_sockaddr), NULL,
-				    &sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
+				if (sock_reserve_buffer_space(sizeof(struct rpcap_sockaddr),
+				    &sendbufidx, RPCAP_NETBUF_SIZE, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
 					goto error;
 				daemon_seraddr((struct sockaddr_storage *) address->addr, sockaddr);
 
 				sockaddr = (struct rpcap_sockaddr *) &sendbuf[sendbufidx];
-				if (sock_bufferize(NULL, sizeof(struct rpcap_sockaddr), NULL,
-				    &sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
+				if (sock_reserve_buffer_space(sizeof(struct rpcap_sockaddr),
+				    &sendbufidx, RPCAP_NETBUF_SIZE, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
 					goto error;
 				daemon_seraddr((struct sockaddr_storage *) address->netmask, sockaddr);
 
 				sockaddr = (struct rpcap_sockaddr *) &sendbuf[sendbufidx];
-				if (sock_bufferize(NULL, sizeof(struct rpcap_sockaddr), NULL,
-				    &sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
+				if (sock_reserve_buffer_space(sizeof(struct rpcap_sockaddr),
+				    &sendbufidx, RPCAP_NETBUF_SIZE, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
 					goto error;
 				daemon_seraddr((struct sockaddr_storage *) address->broadaddr, sockaddr);
 
 				sockaddr = (struct rpcap_sockaddr *) &sendbuf[sendbufidx];
-				if (sock_bufferize(NULL, sizeof(struct rpcap_sockaddr), NULL,
-				    &sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
+				if (sock_reserve_buffer_space(sizeof(struct rpcap_sockaddr),
+				    &sendbufidx, RPCAP_NETBUF_SIZE, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
 					goto error;
 				daemon_seraddr((struct sockaddr_storage *) address->dstaddr, sockaddr);
 				break;
@@ -1889,8 +1888,8 @@ daemon_msg_open_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 		goto error;
 
 	// Now, I can send a RPCAP open reply message
-	if (sock_bufferize(NULL, sizeof(struct rpcap_header), NULL, &sendbufidx,
-	    RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
+	if (sock_reserve_buffer_space(sizeof(struct rpcap_header), &sendbufidx,
+	    RPCAP_NETBUF_SIZE, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
 		goto error;
 
 	rpcap_createhdr((struct rpcap_header *) sendbuf, ver,
@@ -1898,8 +1897,8 @@ daemon_msg_open_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 
 	openreply = (struct rpcap_openreply *) &sendbuf[sendbufidx];
 
-	if (sock_bufferize(NULL, sizeof(struct rpcap_openreply), NULL, &sendbufidx,
-	    RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
+	if (sock_reserve_buffer_space(sizeof(struct rpcap_openreply), &sendbufidx,
+	    RPCAP_NETBUF_SIZE, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
 		goto error;
 
 	memset(openreply, 0, sizeof(struct rpcap_openreply));
@@ -2150,8 +2149,8 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 	}
 
 	// Now, I can send a RPCAP start capture reply message
-	if (sock_bufferize(NULL, sizeof(struct rpcap_header), NULL, &sendbufidx,
-	    RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
+	if (sock_reserve_buffer_space(sizeof(struct rpcap_header), &sendbufidx,
+	    RPCAP_NETBUF_SIZE, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
 		goto error;
 
 	rpcap_createhdr((struct rpcap_header *) sendbuf, ver,
@@ -2159,8 +2158,8 @@ daemon_msg_startcap_req(uint8_t ver, struct daemon_slpars *pars, uint32_t plen,
 
 	startcapreply = (struct rpcap_startcapreply *) &sendbuf[sendbufidx];
 
-	if (sock_bufferize(NULL, sizeof(struct rpcap_startcapreply), NULL,
-	    &sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
+	if (sock_reserve_buffer_space(sizeof(struct rpcap_startcapreply),
+	    &sendbufidx, RPCAP_NETBUF_SIZE, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
 		goto error;
 
 	memset(startcapreply, 0, sizeof(struct rpcap_startcapreply));
@@ -2547,8 +2546,8 @@ daemon_msg_stats_req(uint8_t ver, struct daemon_slpars *pars,
 		return -1;
 	}
 
-	if (sock_bufferize(NULL, sizeof(struct rpcap_header), NULL,
-	    &sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
+	if (sock_reserve_buffer_space(sizeof(struct rpcap_header),
+	    &sendbufidx, RPCAP_NETBUF_SIZE, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
 		goto error;
 
 	rpcap_createhdr((struct rpcap_header *) sendbuf, ver,
@@ -2556,8 +2555,8 @@ daemon_msg_stats_req(uint8_t ver, struct daemon_slpars *pars,
 
 	netstats = (struct rpcap_stats *) &sendbuf[sendbufidx];
 
-	if (sock_bufferize(NULL, sizeof(struct rpcap_stats), NULL,
-	    &sendbufidx, RPCAP_NETBUF_SIZE, SOCKBUF_CHECKONLY, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
+	if (sock_reserve_buffer_space(sizeof(struct rpcap_stats),
+	    &sendbufidx, RPCAP_NETBUF_SIZE, errmsgbuf, PCAP_ERRBUF_SIZE) == -1)
 		goto error;
 
 	if (session && session->fp)
@@ -2713,8 +2712,8 @@ daemon_thrdatamain(void *ptr)
 		sendbufidx = 0;
 
 		// Bufferize the general header
-		if (sock_bufferize(NULL, sizeof(struct rpcap_header), NULL,
-		    &sendbufidx, (int)sendbufsize, SOCKBUF_CHECKONLY, errbuf,
+		if (sock_reserve_buffer_space(sizeof(struct rpcap_header),
+		    &sendbufidx, (int)sendbufsize, errbuf,
 		    PCAP_ERRBUF_SIZE) == -1)
 		{
 			rpcapd_log(LOGPRIO_ERROR,
@@ -2730,8 +2729,8 @@ daemon_thrdatamain(void *ptr)
 		net_pkt_header = (struct rpcap_pkthdr *) &sendbuf[sendbufidx];
 
 		// Bufferize the pkt header
-		if (sock_bufferize(NULL, sizeof(struct rpcap_pkthdr), NULL,
-		    &sendbufidx, (int)sendbufsize, SOCKBUF_CHECKONLY, errbuf,
+		if (sock_reserve_buffer_space(sizeof(struct rpcap_pkthdr),
+		    &sendbufidx, (int)sendbufsize, errbuf,
 		    PCAP_ERRBUF_SIZE) == -1)
 		{
 			rpcapd_log(LOGPRIO_ERROR,
@@ -2752,7 +2751,7 @@ daemon_thrdatamain(void *ptr)
 
 		// Bufferize the pkt data
 		if (sock_bufferize((char *) pkt_data, pkt_header->caplen,
-		    sendbuf, &sendbufidx, (int)sendbufsize, SOCKBUF_BUFFERIZE,
+		    sendbuf, &sendbufidx, (int)sendbufsize,
 		    errbuf, PCAP_ERRBUF_SIZE) == -1)
 		{
 			rpcapd_log(LOGPRIO_ERROR,
