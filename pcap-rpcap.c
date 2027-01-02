@@ -1342,6 +1342,15 @@ static int pcap_startcapture_remote(pcap_t *fp)
 	if (pcap_pack_bpffilter(fp, &sendbuf[sendbufidx], &sendbufidx, &fp->fcode))
 		goto error_nodiscard;
 
+	/*
+	 * With no filter set, pcap_pack_bpffilter() sends a one-instruction
+	 * default filter that the length in the header (from fcode.bf_len,
+	 * then 0) does not count; rpcapd rejects the request ("Message
+	 * payload is too short").  Set the length from what was packed.
+	 */
+	((struct rpcap_header *) sendbuf)->plen =
+	    htonl((uint32_t)(sendbufidx - sizeof(struct rpcap_header)));
+
 	if (sock_send(pr->rmt_sockctrl, pr->ctrl_ssl, sendbuf, sendbufidx, fp->errbuf,
 	    PCAP_ERRBUF_SIZE) < 0)
 		goto error_nodiscard;
