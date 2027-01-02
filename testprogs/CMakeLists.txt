@@ -63,6 +63,12 @@ endif()
 
 add_test_executable(threadsignaltest ${CMAKE_THREAD_LIBS_INIT})
 
+if(PCAP_SUPPORT_EXT)
+  add_test_executable(ext-backend ${CMAKE_THREAD_LIBS_INIT})
+  # pcapint_ext_settings
+  add_test_executable(ext-test ${CMAKE_THREAD_LIBS_INIT})
+endif()
+
 # Same as in configure.ac.
 if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD" OR
    CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR

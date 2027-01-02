@@ -74,7 +74,7 @@ INSTALL_DATA = @INSTALL_DATA@
 .c.o:
 	$(CC) $(FULL_CFLAGS) -c -o $@ $<
 
-SRC = @VALGRINDTEST_SRC@ \
+SRC = @VALGRINDTEST_SRC@ @EXT_TEST_SRC@ \
 	activatetest.c \
 	can_set_rfmon_test.c \
 	capturetest.c \
@@ -125,6 +125,18 @@ enumeratetest: $(srcdir)/enumeratetest.c $(srcdir)/test-util.c ../libpcap.a
 	$(CC) $(FULL_CFLAGS) -I. -L. -o $@ $(srcdir)/enumeratetest.c \
 	    $(srcdir)/test-util.c \
 	    ../libpcap.a $(LIBS)
+
+ext-backend: $(srcdir)/ext-backend.c $(srcdir)/ext-packet.h $(srcdir)/test-util.c ../libpcap.a
+	$(CC) $(FULL_CFLAGS) -I. -L. -o $@ \
+	    $(srcdir)/ext-backend.c \
+	    $(srcdir)/test-util.c \
+	    ../libpcap.a $(LIBS) $(PTHREAD_LIBS)
+
+ext-test: $(srcdir)/ext-test.c $(srcdir)/ext-packet.h $(srcdir)/test-util.c ../libpcap.a
+	$(CC) $(FULL_CFLAGS) -I. -L. -o $@ \
+	    $(srcdir)/ext-test.c \
+	    $(srcdir)/test-util.c \
+	    ../libpcap.a $(LIBS) $(PTHREAD_LIBS)
 
 fcodetest: $(srcdir)/fcodetest.c $(srcdir)/test-util.c ../libpcap.a
 	$(CC) $(FULL_CFLAGS) -I. -L. -o $@ $(srcdir)/fcodetest.c \

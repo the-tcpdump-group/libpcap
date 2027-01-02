@@ -105,6 +105,12 @@ use constant {
 # timeout to work around that in specific tests only.
 use constant DNS_NXDOMAIN_TIMEOUT => 10;
 
+# Longer than the timeouts of "ext-test", which can tell what went wrong.
+use constant EXT_TEST_TIMEOUT => 60;
+
+# The longest description of a device, see PCAP_EXT_DESCR_SIZE.
+use constant EXT_DESCR_LEN => 127;
+
 use constant {
 	IPPROTO_ICMP => 1,
 	IPPROTO_AH => 51,
@@ -121,6 +127,8 @@ my %testprog = (
 	enumeratetest => 'ENUMERATETEST_BIN',
 	fcodetest => 'FCODETEST_BIN',
 	readtest => 'READTEST_BIN',
+	'ext-test' => 'EXT_TEST_BIN',
+	'ext-backend' => 'EXT_BACKEND_BIN',
 );
 my %testprog_bin;
 
@@ -164,6 +172,9 @@ TIMEOUT_BIN allows to specify the path to a timeout(1) binary.
 
 TESTRUN_SHORT=1 generates a shorter list of tests (not recommended unless the
 host is very slow and time is a factor).
+
+TESTRUN_STRESS allows to specify the duration of each stress test in seconds (1
+by default). Such a test does random things, so a longer one tests more.
 ";
 	$ret .= get_lib_usage;
 	return $ret;
@@ -175,6 +186,9 @@ my $only_list = 0;
 my $print_passed = 0;
 my $print_skipped = 0;
 my $only_short = defined $ENV{TESTRUN_SHORT} ? $ENV{TESTRUN_SHORT} : 0;
+my $stress_duration = defined $ENV{TESTRUN_STRESS} ? $ENV{TESTRUN_STRESS} : 1;
+die "ERROR: '$stress_duration' is not a valid value for TESTRUN_STRESS"
+	unless $stress_duration =~ /^[1-9]\d*\z/;
 if (! GetOptions (
 	'one=s' => \$only_one,
 	'list' => \$only_list,
@@ -396,6 +410,15 @@ sub skip_no_networks_casecmp () {
 
 sub skip_no_translatetest () {
 	return skip_os ('msys');
+}
+
+sub skip_no_ext ($) {
+	my $mode = shift;
+	return skip_config_not_def1 ('PCAP_SUPPORT_EXT') ||
+		$mode eq 'ring' && (
+			skip_config_not_def1 ('HAVE___ATOMIC_LOAD_N') ||
+			skip_config_not_def1 ('HAVE___ATOMIC_STORE_N')
+		);
 }
 
 sub skip_big_endian () {
@@ -37743,6 +37766,145 @@ my @read_reject_tests = (
 	},
 );
 
+# In ext_accept_tests each element defines one test of "ext-test" using the
+# following keys:
+#
+# * name (mandatory, string): same as elsewhere
+# * test (optional, string): the test to run, "name" by default
+# * fault (optional, string): what "ext-backend" does wrong
+# * mode (optional, string): "ring" or "stream", both by default
+# * expect (optional, string): the expected output, empty by default
+my $ext_good_devices = '
+	good:p0: first test port
+	good:p1: no description
+	';
+my @ext_accept_tests = (
+	{name => 'known_packets'},
+	{name => 'drops'},
+	{name => 'end'},
+	{name => 'select'},
+	{name => 'next'},
+	{name => 'api'},
+	{name => 'directory'},
+	{name => 'breakloop'},
+	{name => 'timeout'},
+	{name => 'live'},
+	{name => 'live_no_filter'},
+	{name => 'live_refused_filter'},
+	{name => 'live_small_buffer', mode => 'ring'},
+	{name => 'live_slow_reader'},
+	{name => 'live_wrap', mode => 'ring'},
+	{name => 'live_end'},
+	{name => 'stress'},
+	{
+		name => 'list',
+		expect => $ext_good_devices . '
+			test:p0: first test port
+			test:p1: no description
+			',
+	},
+	# A backend that fails must not hide the devices of the other one.
+	(map +{
+		name => "list_$_",
+		test => 'list',
+		fault => $_,
+		mode => 'stream',
+		expect => $ext_good_devices,
+	}, qw(hang magic version count more)),
+	{
+		name => 'list_name',
+		test => 'list',
+		fault => 'name',
+		mode => 'stream',
+		expect => $ext_good_devices .
+			'test:p0: ' . ('d' x EXT_DESCR_LEN) . "\n",
+	},
+);
+
+# In ext_reject_tests each element defines one test where "ext-backend" does
+# something wrong, using the following keys:
+#
+# * name (mandatory, string): what "ext-backend" does wrong
+# * skip (optional, string): same as elsewhere
+# * mode (optional, string): same as in ext_accept_tests
+# * errstr (mandatory, string): same as in read_reject_tests
+my $ext_bad_parameters = 'pcap_activate: Generic error: ' .
+	'test:p0: the backend sent invalid parameters';
+my $ext_bad_segment = 'pcap_activate: Generic error: ' .
+	'test:p0: the shared memory of the backend is too small';
+my $ext_bad_packet = 'pcap_dispatch: Generic error: ' .
+	'test:p0: the backend sent an invalid packet';
+my @ext_reject_tests = (
+	{
+		name => 'hang',
+		mode => 'stream',
+		errstr => 'pcap_activate: Generic error: test:p0: the backend does not answer',
+	},
+	{
+		name => 'die',
+		errstr => 'pcap_dispatch: Generic error: test:p0: the backend closed the connection',
+	},
+	{
+		name => 'magic',
+		errstr => 'pcap_activate: Generic error: test:p0: the backend sent a wrong magic number',
+	},
+	{
+		name => 'version',
+		errstr => 'pcap_activate: Generic error: test:p0: the backend chose a version that libpcap does not have',
+	},
+	{
+		name => 'busy',
+		errstr => 'pcap_activate: Generic error: test:p0: too many captures',
+	},
+	{
+		name => 'denied',
+		errstr => 'permission to perform this capture on that device: test:p0: the backend refused the request (status 3)',
+	},
+	{
+		name => 'type',
+		errstr => 'pcap_activate: Generic error: test:p0: the backend sent an unexpected message',
+	},
+	{
+		name => 'length',
+		errstr => 'pcap_activate: Generic error: test:p0: the backend sent a message that is too long',
+	},
+	{
+		name => 'truncated',
+		errstr => 'pcap_activate: Generic error: test:p0: the backend closed the connection',
+	},
+	{
+		name => 'mode',
+		errstr => 'pcap_activate: Generic error: test:p0: the backend chose a mode that libpcap does not have',
+	},
+	{
+		name => 'no-segment',
+		mode => 'ring',
+		errstr => 'pcap_activate: Generic error: test:p0: the backend sent no shared memory',
+	},
+	{
+		name => 'no-seal',
+		skip => skip_os_not ('linux'),
+		mode => 'ring',
+		errstr => 'pcap_activate: Generic error: test:p0: the shared memory of the backend has no F_SEAL_SHRINK',
+	},
+	(map +{
+		name => $_,
+		mode => 'ring',
+		errstr => $ext_bad_parameters,
+	}, qw(snaplen nrings ring-size ring-offset overlap past-end)),
+	{name => 'data-len', mode => 'ring', errstr => $ext_bad_segment},
+	{name => 'index-len', mode => 'ring', errstr => $ext_bad_segment},
+	{
+		name => 'no-response',
+		errstr => 'pcap_setfilter: Generic error: test:p0: the backend does not answer',
+	},
+	{name => 'head', mode => 'ring', errstr => $ext_bad_packet},
+	{name => 'pad', errstr => $ext_bad_packet},
+	{name => 'rec-len-0', errstr => $ext_bad_packet},
+	{name => 'rec-len', errstr => $ext_bad_packet},
+	{name => 'caplen', errstr => $ext_bad_packet},
+);
+
 sub accept_test_label (@) {
 	return join '_', ('accept', @_);
 }
@@ -37832,13 +37994,14 @@ sub time_test_command ($@) {
 	return ($?, $stdout, $T);
 }
 
-sub run_generic_accept_test ($@) {
+sub run_generic_accept_test ($$@) {
+	my $this_test_timeout = shift;
 	my $expected_stdout = shift;
 	my @args = @_;
 	push @_, (
 		'2>' . mytmpfile $filename_diags # stderr
 	);
-	my ($r, $stdout, $T) = time_test_command $test_timeout, @_;
+	my ($r, $stdout, $T) = time_test_command $this_test_timeout, @_;
 	return result_terminated 'test program', $r unless WIFEXITED $r;
 	$r = WEXITSTATUS $r;
 
@@ -38020,6 +38183,7 @@ sub run_filter_accept_test ($) {
 		$test->{DLT},
 	);
 	return run_generic_accept_test
+		$test_timeout,
 		$test->{expected},
 		@args;
 }
@@ -38029,6 +38193,7 @@ sub run_fcode_accept_test ($) {
 	my @args = common_fcode_args $test;
 	push @args, '-q' unless $test->{expected};
 	return run_generic_accept_test
+		$test_timeout,
 		$test->{expected},
 		@args;
 }
@@ -38044,6 +38209,7 @@ sub run_filter_apply_test ($) {
 		SAVEFILE_DIR . $test->{savefile},
 	);
 	return run_generic_accept_test
+		$test_timeout,
 		$test->{expected},
 		@args;
 }
@@ -38053,6 +38219,7 @@ sub run_fcode_apply_test ($) {
 	my @args = common_fcode_args $test;
 	push @args, ('-r', SAVEFILE_DIR . $test->{savefile});
 	return run_generic_accept_test
+		$test_timeout,
 		$test->{expected},
 		@args;
 }
@@ -38060,6 +38227,7 @@ sub run_fcode_apply_test ($) {
 sub run_translate_accept_test ($) {
 	my $test = shift;
 	return run_generic_accept_test
+		$test_timeout,
 		$test->{expected},
 		common_translatetest_args $test;
 }
@@ -38067,6 +38235,7 @@ sub run_translate_accept_test ($) {
 sub run_enumerate_test ($) {
 	my $test = shift;
 	return run_generic_accept_test (
+		$test_timeout,
 		$test->{expected},
 		$testprog_bin{enumeratetest},
 		'--', # for consistency with common_translatetest_args()
@@ -38111,6 +38280,7 @@ sub run_translate_reject_test ($) {
 sub run_read_accept_test ($) {
 	my $test = shift;
 	return run_generic_accept_test
+		$test_timeout,
 		$test->{expected},
 		common_readtest_args $test;
 }
@@ -38122,6 +38292,37 @@ sub run_read_reject_test ($) {
 		$test->{errcode},
 		$test->{errstr},
 		common_readtest_args $test;
+}
+
+sub common_ext_args ($) {
+	my $test = shift;
+	my @args = (
+		$testprog_bin{'ext-test'},
+		'-b',
+		"'$testprog_bin{'ext-backend'}'",
+		'-m',
+		$test->{mode},
+	);
+	push @args, ('-e', $test->{fault}) if defined $test->{fault};
+	push @args, ('-d', $stress_duration) if $test->{test} eq 'stress';
+	return (@args, $test->{test});
+}
+
+sub run_ext_accept_test ($) {
+	my $test = shift;
+	return run_generic_accept_test
+		EXT_TEST_TIMEOUT + $stress_duration,
+		$test->{expected},
+		common_ext_args $test;
+}
+
+sub run_ext_reject_test ($) {
+	my $test = shift;
+	return run_generic_reject_test
+		EXT_TEST_TIMEOUT,
+		EX_DATAERR,
+		$test->{expected},
+		common_ext_args $test;
 }
 
 sub detect_testprog ($$) {
@@ -38476,6 +38677,59 @@ foreach my $test (@read_reject_tests) {
 	};
 }
 
+foreach my $test (@ext_accept_tests) {
+	my $descr = 'ext accept test';
+	assert_named $descr, $test;
+	foreach my $mode (defined $test->{mode} ? $test->{mode} : ('ring', 'stream')) {
+		my $label = accept_test_label 'ext', $mode, $test->{name};
+		next if defined $only_one && $only_one ne $label;
+		my $skip_reason = skip_no_ext $mode;
+		if ($skip_reason) {
+			push @ready_to_run, {
+				label => $label,
+				func => \&run_skip_test,
+				skip => $print_skipped ? $skip_reason : '',
+			};
+			next;
+		}
+		push @ready_to_run, {
+			label => $label,
+			func => \&run_ext_accept_test,
+			mode => $mode,
+			test => defined $test->{test} ? $test->{test} : $test->{name},
+			fault => $test->{fault},
+			expected => defined $test->{expect} ?
+				normalise_expected_output $test->{expect} : '',
+		};
+	}
+}
+
+foreach my $test (@ext_reject_tests) {
+	my $descr = 'ext reject test';
+	validate_generic_reject_test $descr, $test;
+	foreach my $mode (defined $test->{mode} ? $test->{mode} : ('ring', 'stream')) {
+		my $label = reject_test_label 'ext', $mode, $test->{name};
+		next if defined $only_one && $only_one ne $label;
+		my $skip_reason = skip_no_ext ($mode) || $test->{skip};
+		if ($skip_reason) {
+			push @ready_to_run, {
+				label => $label,
+				func => \&run_skip_test,
+				skip => $print_skipped ? $skip_reason : '',
+			};
+			next;
+		}
+		push @ready_to_run, {
+			label => $label,
+			func => \&run_ext_reject_test,
+			mode => $mode,
+			test => 'error',
+			fault => $test->{name},
+			expected => $test->{errstr},
+		};
+	}
+}
+
 if (! scalar @ready_to_run) {
 	die "ERROR: Unknown test label '${only_one}'" if defined $only_one;
 	die 'Internal error: no tests defined to run!'
@@ -38486,6 +38740,8 @@ if ($only_list) {
 }
 
 $diff_flags = get_diff_flags;
+# These two are not always compiled.
+delete @testprog{'ext-test', 'ext-backend'} if skip_config_not_def1 ('PCAP_SUPPORT_EXT');
 # For reasons unknown Perl map() does not work for this.
 foreach my $name (keys %testprog) {
 	$testprog_bin{$name} = detect_testprog ($name, $testprog{$name});

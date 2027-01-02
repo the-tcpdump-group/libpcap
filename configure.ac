@@ -1175,11 +1175,6 @@ linux)
 
 	# This check is for TESTrun purposes, not for the C code.
 	AC_CHECK_DECLS([SKF_AD_VLAN_TAG_PRESENT], [], [], [[#include <linux/filter.h>]])
-
-	#
-	# For the memory-mapped capture code in pcap-linux.c only.
-	#
-	AC_PCAP_C___ATOMICS
 	;;
 
 bpf)
@@ -1269,6 +1264,11 @@ null)
 	AC_MSG_ERROR($V_PCAP is not a valid pcap type)
 	;;
 esac
+
+#
+# For the memory-mapped capture code in pcap-linux.c and pcap-ext.c only.
+#
+AC_PCAP_C___ATOMICS
 
 dnl
 dnl Now figure out how we get a list of interfaces and addresses,
@@ -2873,6 +2873,88 @@ if test "x$enable_rdma" != "xno"; then
 	fi
 	AC_SUBST(PCAP_SUPPORT_RDMASNIFF)
 fi
+
+AC_ARG_ENABLE([ext],
+[AS_HELP_STRING([--enable-ext],[enable support for capture from external processes @<:@default=yes, if support available@:>@])],
+    [],
+    [enable_ext=ifavailable])
+
+AC_ARG_WITH([ext-dir],
+AS_HELP_STRING([--with-ext-dir=DIR],[directory of the sockets of these processes @<:@default=/var/run/libpcap@:>@]),
+[
+	ext_dir=$withval
+],
+[
+	ext_dir=/var/run/libpcap
+])
+
+if test "$xxx_only" = yes; then
+	# User requested something-else-only pcap, so they don't
+	# want support for external processes.
+	enable_ext=no
+fi
+
+EXT_TEST_SRC=
+if test "x$enable_ext" != "xno"; then
+	case "$ext_dir" in
+
+	/*)
+		;;
+
+	*)
+		AC_MSG_ERROR([--with-ext-dir needs an absolute path])
+		;;
+	esac
+
+	AC_MSG_CHECKING(whether we can link the support for external processes)
+	AC_CACHE_VAL(ac_cv_ext_can_link,
+	  [AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+#include "ftmacros.h"
+#include <sys/types.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <poll.h>
+#include <string.h>
+#include <time.h>]],
+	    [[
+		union {
+			struct cmsghdr hdr;
+			char buf[CMSG_SPACE(2 * sizeof(int))];
+		} control;
+		struct sockaddr_un addr;
+		struct msghdr msg;
+		struct timespec ts;
+
+		memset(&addr, 0, sizeof(addr));
+		addr.sun_family = AF_UNIX;
+		memset(&msg, 0, sizeof(msg));
+		msg.msg_control = control.buf;
+		msg.msg_controllen = sizeof(control.buf);
+		return (connect(0, (struct sockaddr *)&addr, sizeof(addr)) ||
+		    recvmsg(0, &msg, 0) == -1 ||
+		    CMSG_FIRSTHDR(&msg)->cmsg_type == SCM_RIGHTS ||
+		    mmap(NULL, 1, PROT_READ, MAP_SHARED, 0, 0) == MAP_FAILED ||
+		    poll(NULL, 0, 0) ||
+		    clock_gettime(CLOCK_MONOTONIC, &ts) ||
+		    nanosleep(&ts, NULL));
+	    ]])],
+	    [ac_cv_ext_can_link=yes],
+	    [ac_cv_ext_can_link=no])])
+	AC_MSG_RESULT($ac_cv_ext_can_link)
+	if test $ac_cv_ext_can_link = yes ; then
+		AC_DEFINE(PCAP_SUPPORT_EXT, 1,
+		    [support capture from external processes])
+		AC_DEFINE_UNQUOTED(PCAP_EXT_DIR, "$ext_dir",
+		    [directory of the sockets of the external processes])
+		MODULE_C_SRC="$MODULE_C_SRC pcap-ext.c"
+		EXT_TEST_SRC="ext-backend.c ext-test.c"
+	elif test "x$enable_ext" = "xyes"; then
+		AC_MSG_ERROR([--enable-ext was given, but this system does not have what it needs])
+	fi
+	AC_SUBST(PCAP_SUPPORT_EXT)
+fi
+AC_SUBST(EXT_TEST_SRC)
 
 #
 # If this is a platform where we need to have the .pc file and

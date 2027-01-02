@@ -7,6 +7,9 @@ DayOfTheWeek, Month DD, YYYY / The Tcpdump Group
       Fix argument places for three calls to pcapint_fmt_errmsg_for_errno.
       pcap_sendpacket() now returns PCAP_ERROR_NOT_ACTIVATED for unactivated
         handle.
+    Packet capture:
+      Add support for capture from other processes, such as dataplanes
+        that use DPDK. See doc/README.ext.md.
     Capture file reading:
       Don't report an error for pcapng files that have two or more
        LINKTYPE_RAW IDBs (or two or more IDBs with any other linktype
@@ -22,6 +25,11 @@ DayOfTheWeek, Month DD, YYYY / The Tcpdump Group
       tests: use the read test program for tests to make sure files get
         errors when read.
       tests: add tests for the Linux USB capture byte-swapping.
+      testprogs: Add a process to capture from and a program to test it.
+      tests: use these two for tests of live captures, which need neither
+        a network interface nor any privilege.
+      Add --disable-ext and --with-ext-dir to the configure script, and
+        DISABLE_EXT and PCAP_EXT_DIR to CMake.
       CI: remove WinPcap and Visual Studio 2017 builds for Windows.
       Makefile: Detect a "cd" failure in subshells.
 

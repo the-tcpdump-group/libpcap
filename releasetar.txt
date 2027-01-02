@@ -41,6 +41,7 @@ dlpisubs.h
 doc
 doc/README.aix
 doc/README.dag.md
+doc/README.ext.md
 doc/README.haiku.md
 doc/README.hpux
 doc/README.hurd.md
@@ -100,6 +101,8 @@ pcap-dbus.c
 pcap-dbus.h
 pcap-dll.rc
 pcap-dlpi.c
+pcap-ext.c
+pcap-ext.h
 pcap-filter.manmisc.in
 pcap-haiku.c
 pcap-hurd.c
@@ -137,6 +140,7 @@ pcap/bpf.h
 pcap/can_socketcan.h
 pcap/compiler-tests.h
 pcap/dlt.h
+pcap/ext.h
 pcap/funcattrs.h
 pcap/ipnet.h
 pcap/namedb.h
@@ -254,6 +258,9 @@ testprogs/activatetest.c
 testprogs/can_set_rfmon_test.c
 testprogs/capturetest.c
 testprogs/enumeratetest.c
+testprogs/ext-backend.c
+testprogs/ext-packet.h
+testprogs/ext-test.c
 testprogs/fcodetest.c
 testprogs/filtertest.c
 testprogs/findalldevstest-perf.c

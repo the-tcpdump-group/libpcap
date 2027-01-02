@@ -15,6 +15,9 @@ Hardware-specific notes:
 * [Endace DAG](doc/README.dag.md)
 * [Myricom SNF](doc/README.snf.md)
 
+Software-specific notes:
+* [Dataplanes and other processes](doc/README.ext.md)
+
 Libpcap can be built either with the configure script and `make`, or
 with CMake and any build system supported by CMake.
 
@@ -137,6 +140,7 @@ You can get around this by installing GCC.
 	README.md	    - description of distribution
 	doc/README.aix	    - notes on using libpcap on AIX
 	doc/README.dag.md   - notes on using libpcap to capture on Endace DAG devices
+	doc/README.ext.md   - notes on using libpcap to capture from other processes
 	doc/README.haiku.md - notes on using libpcap on Haiku
 	doc/README.hpux	    - notes on using libpcap on HP-UX
 	doc/README.hurd.md  - notes on using libpcap on GNU/Hurd
@@ -176,6 +180,9 @@ You can get around this by installing GCC.
 	testprogs/TESTmt.pm - TESTrun helper file
 	testprogs/TESTst.pm - TESTrun helper file
 	testprogs/enumeratetest.c   - test program for various enumerations
+	testprogs/ext-backend.c     - process that ext-test.c captures from
+	testprogs/ext-packet.h      - packets of ext-backend.c
+	testprogs/ext-test.c        - test program for capture from other processes
 	testprogs/fcodetest.c       - test program for filter programs
 	testprogs/filtertest.c      - test program for filter expressions
 	testprogs/findalldevstest.c - test program for pcap_findalldevs()
@@ -202,6 +209,7 @@ You can get around this by installing GCC.
 	pcap/can_socketcan.h - SocketCAN header
 	pcap/compiler-tests.h - compiler version comparison and other macros
 	pcap/dlt.h	    - Link-layer header type codes.
+	pcap/ext.h	    - messages and shared memory for capture from other processes
 	pcap/funcattrs.h    - function attribute macros
 	pcap/ipnet.h	    - Solaris IPnet definitions
 	pcap/namedb.h	    - public libpcap name database definitions
@@ -225,6 +233,8 @@ You can get around this by installing GCC.
 	pcap-dbus.c	    - D-Bus capture support
 	pcap-dbus.h	    - D-Bus capture support
 	pcap-dlpi.c	    - Data Link Provider Interface support
+	pcap-ext.c	    - support for capture from other processes
+	pcap-ext.h	    - support for capture from other processes
 	pcap-haiku.c	    - Haiku capture support
 	pcap-hurd.c	    - GNU Hurd support
 	pcap-int.h	    - internal libpcap definitions
