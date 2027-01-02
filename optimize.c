@@ -172,6 +172,13 @@ pcapint_lowest_set_bit(const uint32_t x)
 #define NOP -1
 
 /*
+ * Bound the total optimizer work for one filter.  A crafted filter
+ * must not be able to keep pcap_compile() busy indefinitely, either
+ * with a huge graph or with passes that keep making progress.
+ */
+#define OPT_WORK_BUDGET 8000000U
+
+/*
  * Register numbers for use-def values.
  * 0 through BPF_MEMWORDS-1 represent the corresponding scratch memory
  * location.  A_ATOM is the accumulator and X_ATOM is the index
@@ -238,6 +245,8 @@ typedef struct {
 	 * such a cycle.
 	 */
 	int non_branch_movement_performed;
+	uint64_t work_budget;
+	uint64_t pass_cost;
 
 	u_int n_blocks;		/* number of blocks in the CFG; guaranteed to be > 0, as it's a RET instruction at a minimum */
 	struct block **blocks;
